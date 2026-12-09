@@ -177,6 +177,9 @@ textarea.txt{min-height:80px;resize:vertical}
 /* v0.9: صور الأجزاء + عارض اللوحات */
 .thead{display:flex;gap:10px;align-items:flex-start}
 .thead>div{flex:1;min-width:0}
+.vas{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#FEF3C7;color:#78350F;border-radius:10px;padding:8px 10px;margin:0 0 10px;font-size:14px}
+.vas button{background:#78350F;color:#fff;border:0;border-radius:8px;padding:8px 14px;font:inherit;font-weight:700;flex:none;cursor:pointer}
+.vcard{cursor:pointer}
 .pthumb{width:56px;height:56px;border-radius:10px;object-fit:contain;background:var(--blueBg);border:1px solid var(--line);flex:none;cursor:zoom-in}
 .thumb[data-img]{cursor:zoom-in}
 .prodhead{display:flex;align-items:center;gap:10px;margin:14px 0 8px}
@@ -263,16 +266,31 @@ const ICON_OK = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" str
 const S = {
   name: LS.get('name'), token: LS.get('token'), user: null,
   tab: 'work', dept: LS.get('dept'), day: 'today', view: LS.get('view') || 'project',
-  path: [], data: null, orders: null, openOrder: null, draft: {}, imgs: {}, imgP: {}, pdfs: new Map()
+  path: [], data: null, orders: null, openOrder: null, draft: {}, imgs: {}, imgP: {}, pdfs: new Map(),
+  gen: 0, viewAs: null
 };
 
 /* ---------------- الاتصال ---------------- */
+// v1.0.3: أوامر التسجيل — بتتقفل في وضع «كأنك هو» (عرض بس)
+const WRITE_ACTIONS = new Set(['save', 'finish', 'report', 'extSend', 'extReturn', 'extNote', 'extConfirm', 'extUrge', 'extCorrect', 'mrSend', 'mrDecide', 'alertRead', 'purPhoto', 'purMark', 'purReply']);
+// أوامر بيانات الشاشات: لو العرض اتغير (دخول/خروج من «كأنك هو») قبل ما الرد يوصل، الرد القديم بيتجاهل
+const VIEW_ACTIONS = new Set(['me', 'schedule', 'orders', 'ext', 'mrInit', 'mrList', 'alerts', 'pur', 'badges']);
 async function api(action, body) {
   body = Object.assign({ action, token: S.token }, body || {});
-  if (DEMO) return Demo.call(body);
-  const r = await fetch(API_URL, { method: 'POST', body: JSON.stringify(body) });
-  const j = await r.json();
-  if (j.relogin) { S.token = null; LS.set('token', null); lockScreen(); throw new Error(j.error); }
+  if (S.viewAs && body.name == null) {
+    if (WRITE_ACTIONS.has(action)) return { ok: false, viewOnly: true, error: 'ده عرض بس — مفيش تسجيل وإنت شايف التطبيق كأنك ' + S.viewAs.name };
+    body.viewAs = S.viewAs.name;
+  }
+  const gen = S.gen;
+  const stale = () => VIEW_ACTIONS.has(action) && gen !== S.gen;
+  let j;
+  if (DEMO) j = await Demo.call(body);
+  else {
+    const r = await fetch(API_URL, { method: 'POST', body: JSON.stringify(body) });
+    j = await r.json();
+    if (j.relogin) { S.token = null; LS.set('token', null); lockScreen(); throw new Error(j.error); }
+  }
+  if (stale()) return new Promise(() => {});
   return j;
 }
 
@@ -447,6 +465,8 @@ async function enterApp(user) {
   let fresh = !!user;
   if (!user) { try { user = JSON.parse(LS.get('user.' + S.name) || 'null'); } catch (e) { user = null; } }
   if (!user) { const r = await api('me'); if (!r.ok) throw new Error(r.error); user = r.user; fresh = true; LS.set('user.' + S.name, JSON.stringify(user)); }
+  if (S.viewAs) { S.dept = S.viewAs.dept; LS.set('dept', S.dept); S.viewAs = null; }
+  S.gen++;
   S.user = user; touch();
   if (!S.dept || user.allDepts.indexOf(S.dept) < 0) S.dept = user.depts[0] || user.allDepts[0];
   S.path = []; S.data = null; S.ext = null; S.mr = null; S.pur = null; S.shoot = null; S.al = null; S.orders = null;
@@ -505,13 +525,14 @@ function navTabs(who) {
 
 function shell() {
   const tabs = navTabs();
-  render(`<div class="top"><div class="row"><span class="brand">NAPATA</span><span style="display:flex;gap:8px;align-items:center"><button class="hdral" id="hdrAl" hidden></button><small>${esc(S.user.name)}</small></span></div>
+  render(`<div class="top">${S.viewAs ? `<div class="vas"><span>بتشوف التطبيق كأنك <b>${esc(S.user.name)}</b> — عرض بس</span><button id="vasBack">رجوع</button></div>` : ''}<div class="row"><span class="brand">NAPATA</span><span style="display:flex;gap:8px;align-items:center"><button class="hdral" id="hdrAl" hidden></button><small>${esc(S.user.name)}</small></span></div>
     <div class="row"><small id="hdrDate"></small><small id="hdrCount"></small></div></div>
     <div class="main" id="main"><div class="spin"></div></div>
     <div id="send"></div>
     <nav class="nav ${tabs.length > 5 ? 'n6' : ''}"><div>${tabs.map(t => `<button id="${t[2]}" data-tab="${t[0]}">${esc(t[1])}<span class="badge" data-badge="${t[0]}" hidden></span></button>`).join('')}</div></nav>`);
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => openTab(b.dataset.tab));
   $('#hdrAl').onclick = () => openTab('alerts');
+  if (S.viewAs) $('#vasBack').onclick = exitViewAs;
   paintNav();
   const d = new Date();
   $('#hdrDate').textContent = d.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -988,19 +1009,57 @@ async function drawRoles() {
     if (S.tab !== 'alerts' || S.alView !== 'roles') return;
   }
   let h = `<button class="btn ghost" id="rolesBack" style="margin-bottom:8px">رجوع للتنبيهات</button>
-    <h2>مين شايف إيه في التطبيق</h2><p class="csub" style="margin:-4px 0 10px">من تاب «المستخدمين» في ملف البيانات. أي تغيير هناك بيظهر هنا وعند المستخدم لوحده.</p>`;
+    <h2>مين شايف إيه في التطبيق</h2><p class="csub" style="margin:-4px 0 10px">من تاب «المستخدمين» في ملف البيانات. أي تغيير هناك بيظهر هنا وعند المستخدم لوحده.<br>دوس على أي حد تشوف التطبيق بشاشاته وبياناته كأنك هو (عرض بس).</p>`;
   S.team.forEach(u => {
     const tabs = navTabs(u).map(t => t[1] === 'الأوردرات' ? 'الأوردرات الحالية' : t[1]);
     const work = u.ordersOnly ? '' : (u.editAll ? 'كل الأقسام (تسجيل وتعديل)' : `يسجّل في: ${u.depts.map(d => d.replace('قسم ', '')).join('، ') || '—'}` + (u.viewAll ? ' · وباقي الأقسام عرض بس' : ''));
     const acts = ROLE_ACTS.filter(a => u[a[0]]).map(a => a[1]);
-    h += `<div class="card"><div class="rowb"><p class="ctitle" style="font-size:17px">${esc(u.name)}</p><span class="tag gray">${esc(u.role)}</span></div>
+    const self = u.name === S.user.name;
+    h += `<div class="card ${self ? '' : 'vcard'}" ${self ? '' : `data-vas="${esc(u.name)}"`}><div class="rowb"><p class="ctitle" style="font-size:17px">${esc(u.name)}</p><span class="tag gray">${esc(u.role)}</span></div>
       <p class="field" style="margin-top:8px">الشاشات (بالترتيب)</p><div class="pick">${tabs.map(t => `<span class="chip on" style="pointer-events:none">${esc(t)}</span>`).join('')}</div>
       ${work ? `<p class="csub" style="margin-top:8px">${esc(work)}</p>` : ''}
       ${acts.length ? `<p class="field" style="margin-top:8px">يقدر يعمل</p><ul style="margin:4px 0 0;padding-inline-start:20px">${acts.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
+      ${self ? '' : `<button class="btn sec" style="margin-top:10px">شوف شاشته</button>`}
     </div>`;
   });
   $('#main').innerHTML = h;
   $('#rolesBack').onclick = () => { S.alView = null; drawAlerts(); window.scrollTo(0, 0); };
+  document.querySelectorAll('[data-vas]').forEach(c => c.onclick = () => { const u = S.team.find(x => x.name === c.dataset.vas); if (u) viewAs(u); });
+}
+
+/* v1.0.3: «كأنك هو» — مدير العمليات يشوف التطبيق بشاشات وبيانات أي مستخدم (عرض بس؛ السيرفر كمان بيرفض أي تسجيل) */
+const VIEW_KEEP = ['data', 'orders', 'ext', 'mr', 'pur', 'al', 'badges', 'team', 'openOrder', 'extFilter', 'extFocus'];
+function viewAs(u) {
+  if (S.viewAs || !S.user || S.user.role !== 'مدير عمليات') return;
+  const keep = {}; VIEW_KEEP.forEach(k => keep[k] = S[k]);
+  S.viewAs = { name: u.name, real: S.user, dept: S.dept, keep };
+  S.gen++;
+  S.user = u;
+  S.dept = u.depts[0] || u.allDepts[0];
+  S.path = []; S.draft = {}; S.data = null; S.orders = null; S.openOrder = null; S.ext = null; S.extOpen = null; S.extFocus = null; S.extFilter = 'all';
+  S.mr = null; S.pur = null; S.purOpen = null; S.shoot = null; S.al = null; S.alView = null; S.badges = null;
+  closeLayers();
+  S.tab = navTabs()[0][0];
+  shell();
+  openTab(S.tab);
+  loadBadges();
+  setTimeout(prefetch, 700);
+}
+function exitViewAs() {
+  const v = S.viewAs;
+  if (!v) return;
+  S.viewAs = null;
+  S.gen++;
+  closeLayers();
+  S.user = v.real; S.dept = v.dept; LS.set('dept', v.dept);
+  VIEW_KEEP.forEach(k => S[k] = v.keep[k]);
+  S.path = []; S.draft = {}; S.extOpen = null; S.purOpen = null; S.shoot = null;
+  S.tab = 'alerts';
+  shell();
+  S.alView = 'roles';
+  drawRoles();
+  window.scrollTo(0, 0);
+  loadBadges();
 }
 
 /* ---------------- التشغيل الخارجي ---------------- */
@@ -1074,6 +1133,7 @@ function drawExt() {
   const done = extCount('done'), all = S.ext.items.length;
   $('#hdrCount').textContent = all ? `${done} خلص من ${all}` : '';
   bindExt();
+  loadThumbs(); // v1.0.3: صور الأجزاء
 }
 
 function extStatusTag(x) {
@@ -1130,9 +1190,9 @@ function extCard(x) {
   const pct = x.qty ? Math.round(100 * x.returned / x.qty) : 0;
   const saved = S.extSaved[x.key];
   let h = `<div class="card ${saved ? 'saved' : ''} ${(x.late || x.dispute) && !saved ? 'late' : ''}" id="x_${id}">
-    <div class="rowb" style="align-items:flex-start"><div><p class="ctitle">${esc(x.part || x.item)}</p>
+    <div class="rowb" style="align-items:flex-start"><div class="thead">${x.partImage ? `<img class="pthumb" data-img="${esc(x.partImage)}" alt="">` : ''}<div><p class="ctitle">${esc(x.part || x.item)}</p>
     <p class="csub">${esc(x.item)}${x.product ? ' · ' + esc(x.product) : ''}</p>
-    <p class="csub">${esc(x.project || x.wo)}${x.so ? ' · ' + esc(x.so) : ''}</p></div><div style="text-align:end;max-width:45%">${extStatusTag(x)}</div></div>
+    <p class="csub">${esc(x.project || x.wo)}${x.so ? ' · ' + esc(x.so) : ''}</p></div></div><div style="text-align:end;max-width:40%">${extStatusTag(x)}</div></div>
     <div class="rowb" style="justify-content:flex-start;margin-top:6px;flex-wrap:wrap;gap:6px"><span class="tag amber">${esc(x.opName)}</span>${x.dept ? `<span class="tag gray">${esc(x.dept.replace('قسم ', ''))}</span>` : ''}</div>
     <div class="facts">
       <div class="fact"><b>${x.qty}</b><span>الكمية</span></div>
@@ -1237,6 +1297,7 @@ function redrawExtCard(x) {
   if (!el) return drawExt();
   el.outerHTML = extCard(x);
   bindExt();
+  loadThumbs();
   const ta = $('#xnote'); if (ta) { ta.oninput = () => { S.extOpen.val = ta.value; }; }
   const cn = $('#xcnote'); if (cn) { cn.oninput = () => { S.extOpen.note = cn.value; }; }
 }
@@ -2408,7 +2469,7 @@ const Demo = (() => {
     ['قسم النجارة', ...W2, 'شريحة تك 1600×75×20', 'FNBB002305-002', 6, 162, 'تدوير يدوي', 'NJ-OP16', 'يدوي', 1, 0, 48, 114, '']
   ];
   // v0.9: صور أجزاء ولوحات تجريبية (مرسومة في المتصفح ومكتوب عليها «صورة تجريبية») — مش الملفات الحقيقية
-  const DEMO_PART_IMG = { 'FNRB000507-001': 'body', 'FNRB000507-002': 'frame', 'FNRB000507-003': 'rod', 'FNBB002305-002': 'slat', 'FNTB002301-008': 'slat', 'FNBB002305-001': 'bench' };
+  const DEMO_PART_IMG = { 'FNRB000507-001': 'body', 'FNRB000507-002': 'frame', 'FNRB000507-003': 'rod', 'FNBB002305-002': 'slat', 'FNTB002301-008': 'slat', 'FNBB002305-001': 'bench', 'FNTB002301-006': 'rod', 'FNTB002301-007': 'frame', 'FNBB001801-003': 'slat', 'FNBB001801-004': 'slat' };
   // أيام الشغل: 6 أيام من النهارده من غير الجمعة. لو النهارده جمعة، التجربة بتعتبر السبت هو «النهارده» علشان تقدر تجرب التسجيل.
   const days = [];
   let d = new Date();
@@ -2536,7 +2597,7 @@ const Demo = (() => {
       const st = extState(x, days[0]), th = thread(x.notes), away = st.atVendor > 0;
       const isPm = ops || (pm && canEdit(u, dept)), isBuy = ops || buy;
       const rid = th.reply ? 'reply|' + key + '|' + th.reply.ts : '';
-      const o = Object.assign({ key, part: PARTS[x.item] || '', dept, so: w.so || '', project: w.project || '', client: w.client || '', product: w.product || '' }, x, st, {
+      const o = Object.assign({ key, part: PARTS[x.item] || '', partImage: DEMO_PART_IMG[x.item] ? 'demo-img:' + x.item : '', dept, so: w.so || '', project: w.project || '', client: w.client || '', product: w.product || '' }, x, st, {
         pendingConfirm: th.pending, pendingQty: th.pendingQty, pendingKind: th.pendingKind, pendingBy: th.pendingBy,
         dispute: th.dispute ? { ts: th.dispute.ts, name: th.dispute.name, note: th.dispute.note } : null,
         urgent: th.urgent && st.state !== 'done' ? { ts: th.urgent.ts, name: th.urgent.name, note: th.urgent.note } : null,
@@ -2717,7 +2778,15 @@ const Demo = (() => {
     return out.sort((a, b) => rank[a.level] - rank[b.level]);
   };
   async function call(b) {
-    const u = users.find(x => x.name === (b.name || (me && me.name) || S.name));
+    let u = users.find(x => x.name === (b.name || (me && me.name) || S.name));
+    // v1.0.3: «كأنك هو» — مدير العمليات بس، وعرض بس
+    if (b.viewAs) {
+      if (!u || u.role !== 'مدير عمليات') return wait({ ok: false, error: 'العرض ده لمدير العمليات بس' });
+      if (WRITE_ACTIONS.has(b.action)) return wait({ ok: false, viewOnly: true, error: 'ده عرض بس' });
+      u = users.find(x => x.name === b.viewAs && x.active !== false);
+      if (!u) return wait({ ok: false, error: 'المستخدم ده مش موجود أو موقوف' });
+      if (b.action === 'me') return wait({ ok: true, user: pub(u) });
+    }
     switch (b.action) {
       case 'names': return wait({ ok: true, names: users.map(x => x.name) });
       case 'login':
