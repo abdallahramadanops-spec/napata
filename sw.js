@@ -1,4 +1,4 @@
-const CACHE = 'napata-v1.0.1';
+const CACHE = 'napata-v1.0.2';
 const SHELL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

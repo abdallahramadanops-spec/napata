@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
-<title>NAPATA متابعة الإنتاج</title>
+<title>NAPATA Operations App</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -44,6 +44,10 @@ h2{font-size:19px;margin:4px 0 10px}
 .pad button{background:#fff;border:1px solid var(--line);font-size:24px;font-weight:600;min-height:60px;color:var(--text)}
 .pad button.fn{background:transparent;border:0;font-size:16px;color:var(--blue)}
 .err{color:var(--red);min-height:24px;font-size:15px;margin-top:6px}
+.pad.dis{pointer-events:none;opacity:.45}
+.busy{display:flex;gap:10px;align-items:center;justify-content:center;color:var(--blue);font-weight:700;font-size:17px;margin-top:10px}
+.busy[hidden]{display:none}
+.spin.sm{width:22px;height:22px;border-width:3px;margin:0}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
 .chip{background:#fff;border:1.5px solid var(--line);color:var(--text);min-height:42px;white-space:nowrap;font-size:15px;padding:0 14px;border-radius:999px}
@@ -355,6 +359,7 @@ function pinScreen(mode, name, extra) {
     <div class="dots" id="dots"><span></span><span></span><span></span><span></span></div>
     <div class="pad">${[1,2,3,4,5,6,7,8,9].map(n => `<button data-k="${n}">${n}</button>`).join('')}
       <button class="fn" data-k="x">${mode === 'unlock' ? '' : 'رجوع'}</button><button data-k="0">0</button><button class="fn" data-k="d">مسح</button></div>
+    <div class="busy" id="busy" hidden><div class="spin sm"></div><span>جاري الدخول…</span></div>
     <div class="err" id="err"></div>
     ${mode === 'unlock' ? '<button class="btn ghost" id="other">مش أنت؟ تغيير المستخدم</button>' : ''}
   </div>`);
@@ -367,10 +372,24 @@ function pinScreen(mode, name, extra) {
     else if (k === 'x') { if (mode !== 'unlock') return mode === 'new2' ? pinScreen('new1', name, extra) : pickName(); }
     else if (pin.length < 4) pin += k;
     paint();
-    if (pin.length === 4) { const p = pin; pin = ''; setTimeout(paint, 250); await onPin(mode, name, p, extra); }
+    if (pin.length === 4) {
+      const p = pin; pin = '';
+      if (mode === 'new1') { setTimeout(paint, 250); return onPin(mode, name, p, extra); }
+      // v1.0.2: الزرار يتقفل ويظهر «جاري الدخول…» علشان محدش يعيد الرقم
+      setBusy(true);
+      await onPin(mode, name, p, extra);
+      if ($('#busy')) { setBusy(false); paint(); }
+    }
   });
   if (hasBio) { $('#fp').onclick = () => tryBio(name); setTimeout(() => tryBio(name), 300); }
   if (mode === 'unlock') $('#other').onclick = () => { ['token', 'name', 'cred.' + name, 'dept'].forEach(k => LS.set(k, null)); S.name = S.token = null; pickName(); };
+}
+
+function setBusy(on) {
+  const pad = document.querySelector('.pad'), b = $('#busy'), fp = $('#fp');
+  if (pad) pad.classList.toggle('dis', on);
+  if (fp) fp.disabled = on;
+  if (b) b.hidden = !on;
 }
 
 async function onPin(mode, name, pin, extra) {
@@ -393,7 +412,7 @@ async function onPin(mode, name, pin, extra) {
 
 async function loggedIn(name, r, offerBio) {
   S.name = name; S.token = r.token; S.user = r.user;
-  LS.set('name', name); LS.set('token', r.token); touch();
+  LS.set('name', name); LS.set('token', r.token); LS.set('user.' + name, JSON.stringify(r.user)); touch();
   if (offerBio && !LS.get('cred.' + name) && await bioAvailable()) return bioOffer(name);
   enterApp(r.user);
 }
@@ -412,8 +431,8 @@ function bioOffer(name) {
 
 async function tryBio(name) {
   try {
-    if (await bioVerify(name)) { touch(); await enterApp(); }
-  } catch (e) { const el = $('#err'); if (el) el.textContent = 'البصمة منفعتش، اكتب رقمك السري'; }
+    if (await bioVerify(name)) { touch(); setBusy(true); await enterApp(); }
+  } catch (e) { setBusy(false); const el = $('#err'); if (el) el.textContent = 'البصمة منفعتش، اكتب رقمك السري'; }
 }
 
 function lockScreen() {
@@ -424,20 +443,53 @@ function lockScreen() {
 
 /* ---------------- التطبيق ---------------- */
 async function enterApp(user) {
-  if (!user) { const r = await api('me'); if (!r.ok) throw new Error(r.error); user = r.user; }
+  // v1.0.2: بيانات المستخدم محفوظة على الموبايل، فالتطبيق يفتح على طول وبيتأكد منها في الخلفية
+  let fresh = !!user;
+  if (!user) { try { user = JSON.parse(LS.get('user.' + S.name) || 'null'); } catch (e) { user = null; } }
+  if (!user) { const r = await api('me'); if (!r.ok) throw new Error(r.error); user = r.user; fresh = true; LS.set('user.' + S.name, JSON.stringify(user)); }
   S.user = user; touch();
   if (!S.dept || user.allDepts.indexOf(S.dept) < 0) S.dept = user.depts[0] || user.allDepts[0];
-  S.path = []; S.data = null; S.ext = null; S.mr = null; S.pur = null; S.shoot = null;
+  S.path = []; S.data = null; S.ext = null; S.mr = null; S.pur = null; S.shoot = null; S.al = null; S.orders = null;
   const tabs = navTabs().map(t => t[0]);
   if (tabs.indexOf(S.tab) < 0) S.tab = tabs[0];
   shell();
   openTab(S.tab);
   loadBadges();
+  setTimeout(prefetch, 700);
+  if (!fresh) api('me').then(r => {
+    if (!r.ok || !S.user) return;
+    LS.set('user.' + S.name, JSON.stringify(r.user));
+    if (JSON.stringify(r.user) !== JSON.stringify(S.user)) { S.user = r.user; shell(); openTab(navTabs().some(t => t[0] === S.tab) ? S.tab : navTabs()[0][0]); }
+  }).catch(() => {});
+}
+
+/* v1.0.2: تحميل باقي التابات في الخلفية بعد الدخول، علشان التنقل بينها يبقى فوري */
+function prefetch() {
+  if (!S.user) return;
+  const jobs = {
+    work: () => S.data ? null : loadWork(true),
+    orders: () => S.orders ? null : loadOrders(true),
+    ext: () => S.ext ? null : loadExt(true),
+    mr: () => (S.mr && S.mr.lines) ? null : loadMr(true),
+    alerts: () => S.al ? null : loadAlerts(true),
+    pur: () => S.pur ? null : loadPur(false, true)
+  };
+  navTabs().map(t => t[0]).filter(t => t !== S.tab && jobs[t]).forEach((t, i) => setTimeout(() => { if (S.user) jobs[t](); }, i * 350));
+}
+// الشاشة مش في نص كتابة أو تأكيد (علشان التحديث في الخلفية مايمسحش اللي المستخدم بيعمله)
+function idle(t) {
+  const a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return false;
+  if (t === 'ext') return !S.extOpen;
+  if (t === 'mr') return !(S.mr && (S.mr.editor || S.mr.confirm));
+  if (t === 'pur') return !S.purOpen && !(S.shoot && S.shoot.step && S.shoot.step !== 'idle');
+  if (t === 'orders' || t === 'work') return !LAYERS.length;
+  return true;
 }
 
 // القايمة تحت: كل دور يشوف الشاشات المسموحة له بس
-function navTabs() {
-  const u = S.user, t = [];
+function navTabs(who) {
+  const u = who || S.user, t = [];
   // v1.0: مسؤول المشتريات: «المشتريات» أول شاشة («صوّر» على طول)، وبعدها التنبيهات
   if (u.pur && u.ordersOnly) t.push(['pur', 'المشتريات', 'tPur']);
   if (u.alerts && u.ordersOnly) t.push(['alerts', 'التنبيهات', 'tAl']);
@@ -467,7 +519,7 @@ function shell() {
 function paintNav() { document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab)); paintBadges(); }
 
 function openTab(t) {
-  S.tab = t; paintNav();
+  S.tab = t; S.alView = null; paintNav();
   $('#send').innerHTML = ''; $('#hdrCount').textContent = '';
   if (t === 'work') { S.path = []; if (S.data) drawWork(); else loadWork(); }
   else if (t === 'orders') { S.openOrder = null; loadOrders(); }
@@ -488,14 +540,14 @@ function paintBadges() {
   const h = $('#hdrAl'); if (h) { const n = (S.user && S.user.alerts && b.alerts) || 0; h.hidden = !n || S.tab === 'alerts'; h.textContent = (n > 99 ? '99+' : n) + ' تنبيه'; }
 }
 
-async function loadWork() {
+async function loadWork(pre) {
   const from = isoDate(new Date()), to = isoDate(addDays(new Date(), 9));
   try {
     const r = await api('schedule', { from, to });
     if (!r.ok) throw new Error(r.error);
     S.data = r;
     drawWork();
-  } catch (e) { $('#main').innerHTML = `<p class="empty">مقدرتش أجيب الشغل<br>${esc(e.message)}</p><button class="btn" onclick="loadWork()">جرّب تاني</button>`; }
+  } catch (e) { if (pre || S.tab !== 'work') return; $('#main').innerHTML = `<p class="empty">مقدرتش أجيب الشغل<br>${esc(e.message)}</p><button class="btn" onclick="loadWork()">جرّب تاني</button>`; }
 }
 
 function deptTasks(day) {
@@ -763,13 +815,14 @@ function weekView() {
 }
 
 /* ---------------- الأوردرات ---------------- */
-async function loadOrders() {
-  $('#send').innerHTML = ''; $('#hdrCount').textContent = '';
-  $('#main').innerHTML = '<div class="spin"></div>';
+async function loadOrders(pre) {
+  const had = !!S.orders;
+  if (!pre) { $('#send').innerHTML = ''; $('#hdrCount').textContent = ''; if (had) drawOrders(); else $('#main').innerHTML = '<div class="spin"></div>'; }
   try {
-    if (!S.orders) { const r = await api('orders'); if (!r.ok) throw new Error(r.error); S.orders = r.orders; }
-    drawOrders();
-  } catch (e) { $('#main').innerHTML = `<p class="empty">مقدرتش أجيب الأوردرات</p>`; }
+    const r = await api('orders'); if (!r.ok) throw new Error(r.error);
+    S.orders = r.orders;
+    if (!pre && S.tab === 'orders' && (!had || idle('orders'))) drawOrders();
+  } catch (e) { if (!pre && !had && S.tab === 'orders') $('#main').innerHTML = `<p class="empty">مقدرتش أجيب الأوردرات</p><button class="btn" onclick="loadOrders()">جرّب تاني</button>`; }
 }
 function statusTag(s) { const c = { 'شغال': 'green', 'جزئي': '', 'معلق': 'amber', 'متوقف': 'red' }[s]; return `<span class="tag ${c || ''}">${esc(s)}</span>`; }
 function drawOrders() {
@@ -853,15 +906,16 @@ function padKey(cur, k, max) {
 function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
 
 /* ---------------- التنبيهات (v0.7) ---------------- */
-async function loadAlerts() {
-  $('#main').innerHTML = '<div class="spin"></div>';
+async function loadAlerts(pre) {
+  const had = !!S.al;
+  if (!pre) { if (had) drawAlerts(); else $('#main').innerHTML = '<div class="spin"></div>'; }
   try {
     const r = await api('alerts');
     if (!r.ok) throw new Error(r.error);
     S.al = r;
     (S.badges = S.badges || {}).alerts = r.alerts.length; paintBadges();
-    drawAlerts();
-  } catch (e) { $('#main').innerHTML = `<p class="empty">مقدرتش أجيب التنبيهات<br>${esc(e.message)}</p><button class="btn" onclick="loadAlerts()">جرّب تاني</button>`; }
+    if (!pre && S.tab === 'alerts' && (!had || idle('alerts'))) drawAlerts();
+  } catch (e) { if (pre || had || S.tab !== 'alerts') return; $('#main').innerHTML = `<p class="empty">مقدرتش أجيب التنبيهات<br>${esc(e.message)}</p><button class="btn" onclick="loadAlerts()">جرّب تاني</button>`; }
 }
 function emergencyCard(list) {
   if (!list || !list.length) return '';
@@ -873,10 +927,13 @@ function alertHtml(a, key) {
 }
 function drawAlerts() {
   if (S.tab !== 'alerts' || !S.al) return;
+  setTimeout(() => { const b = $('#rolesGo'); if (b) b.onclick = () => { S.alView = 'roles'; drawAlerts(); window.scrollTo(0, 0); }; }, 0);
   const list = S.al.alerts, team = S.al.team || [];
   const byKey = {};
   list.forEach((a, i) => { byKey['o' + i] = a; });
-  let h = `<h2>${team.length ? 'تنبيهاتك' : 'التنبيهات'}${list.length ? ' (' + list.length + ')' : ''}</h2>`;
+  if (S.alView === 'roles') return drawRoles();
+  let h = S.user.role === 'مدير عمليات' ? '<button class="btn sec" id="rolesGo" style="margin-bottom:12px">مين شايف إيه في التطبيق</button>' : '';
+  h += `<h2>${team.length ? 'تنبيهاتك' : 'التنبيهات'}${list.length ? ' (' + list.length + ')' : ''}</h2>`;
   if (!list.length) h += '<div class="note blue" style="margin:0 0 10px">مفيش تنبيهات دلوقتي — كله ماشي</div>';
   h += list.map((a, i) => alertHtml(a, 'o' + i)).join('');
   if (S.al.emergency) h += emergencyCard(S.al.emergency);
@@ -912,16 +969,51 @@ function goAlert(a) {
   }
 }
 
+/* ---------------- v1.0.2: مين شايف إيه (مدير العمليات بس) ---------------- */
+const ROLE_ACTS = [
+  ['editAll', 'يسجّل ويعدّل في كل الأقسام'],
+  ['canFinish', 'يسجّل تسوية المنتج النهائي'],
+  ['extSend', 'تشغيل خارجي: «اتبعت» (بالكمية) وتأكيد الاستلام والاستعجال'],
+  ['extReturn', 'تشغيل خارجي: «رجع» وتصحيح الراجع'],
+  ['mrSend', 'يبعت طلب خامات مساعدة'],
+  ['mrApprove', 'يعتمد طلبات الخامات المساعدة'],
+  ['pur', 'المشتريات: «صوّر» وطلبات/أوامر الشراء']
+];
+async function drawRoles() {
+  $('#hdrCount').textContent = '';
+  if (!S.team) {
+    $('#main').innerHTML = '<div class="spin"></div>';
+    try { const r = await api('team'); if (!r.ok) throw new Error(r.error); S.team = r.users; }
+    catch (e) { S.alView = null; toast('مقدرتش أجيب المستخدمين'); return drawAlerts(); }
+    if (S.tab !== 'alerts' || S.alView !== 'roles') return;
+  }
+  let h = `<button class="btn ghost" id="rolesBack" style="margin-bottom:8px">رجوع للتنبيهات</button>
+    <h2>مين شايف إيه في التطبيق</h2><p class="csub" style="margin:-4px 0 10px">من تاب «المستخدمين» في ملف البيانات. أي تغيير هناك بيظهر هنا وعند المستخدم لوحده.</p>`;
+  S.team.forEach(u => {
+    const tabs = navTabs(u).map(t => t[1] === 'الأوردرات' ? 'الأوردرات الحالية' : t[1]);
+    const work = u.ordersOnly ? '' : (u.editAll ? 'كل الأقسام (تسجيل وتعديل)' : `يسجّل في: ${u.depts.map(d => d.replace('قسم ', '')).join('، ') || '—'}` + (u.viewAll ? ' · وباقي الأقسام عرض بس' : ''));
+    const acts = ROLE_ACTS.filter(a => u[a[0]]).map(a => a[1]);
+    h += `<div class="card"><div class="rowb"><p class="ctitle" style="font-size:17px">${esc(u.name)}</p><span class="tag gray">${esc(u.role)}</span></div>
+      <p class="field" style="margin-top:8px">الشاشات (بالترتيب)</p><div class="pick">${tabs.map(t => `<span class="chip on" style="pointer-events:none">${esc(t)}</span>`).join('')}</div>
+      ${work ? `<p class="csub" style="margin-top:8px">${esc(work)}</p>` : ''}
+      ${acts.length ? `<p class="field" style="margin-top:8px">يقدر يعمل</p><ul style="margin:4px 0 0;padding-inline-start:20px">${acts.map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}
+    </div>`;
+  });
+  $('#main').innerHTML = h;
+  $('#rolesBack').onclick = () => { S.alView = null; drawAlerts(); window.scrollTo(0, 0); };
+}
+
 /* ---------------- التشغيل الخارجي ---------------- */
-async function loadExt() {
-  $('#main').innerHTML = '<div class="spin"></div>';
+async function loadExt(pre) {
+  const had = !!S.ext;
+  if (!S.extFilter) S.extFilter = 'all';
+  if (!pre) { if (had) { S.extOpen = null; drawExt(); } else $('#main').innerHTML = '<div class="spin"></div>'; }
   try {
     const r = await api('ext');
     if (!r.ok) throw new Error(r.error);
-    S.ext = r; S.extOpen = null; S.extSaved = {};
-    if (!S.extFilter) S.extFilter = 'all';
-    drawExt();
-  } catch (e) { $('#main').innerHTML = `<p class="empty">مقدرتش أجيب التشغيل الخارجي<br>${esc(e.message)}</p><button class="btn" onclick="loadExt()">جرّب تاني</button>`; }
+    S.ext = r; if (!had) { S.extOpen = null; S.extSaved = {}; }
+    if (!pre && S.tab === 'ext' && (!had || idle('ext'))) drawExt();
+  } catch (e) { if (pre || had || S.tab !== 'ext') return; $('#main').innerHTML = `<p class="empty">مقدرتش أجيب التشغيل الخارجي<br>${esc(e.message)}</p><button class="btn" onclick="loadExt()">جرّب تاني</button>`; }
 }
 
 const EXT_PASS = {
@@ -1026,10 +1118,15 @@ function pendingText(x) { return x.pendingQty > 0 ? 'اتسجل رجوع ' + x.p
 const DISPUTE_CHIPS = ['العدد أقل من المتسجل', 'فيه قطع تالفة', 'لسه موصلتش خالص'];
 const URGE_CHIPS = ['الشغل واقف عليها', 'التسليم قرّب'];
 
+// v1.0.2: كميات الإرسال على دفعات (البنود القديمة: «اتبعت» = الكمية كلها)
+function xq(x) {
+  const sentQty = x.sentQty != null ? x.sentQty : (x.sent ? x.qty : 0);
+  return { sentQty, toSend: x.toSend != null ? x.toSend : Math.max(0, x.qty - sentQty), atVendor: x.atVendor != null ? x.atVendor : Math.max(0, sentQty - x.returned) };
+}
 function extCard(x) {
   const id = cid(x.key);
   const open = S.extOpen && S.extOpen.key === x.key ? S.extOpen : null;
-  const left = Math.max(0, x.qty - x.returned);
+  const q = xq(x), left = q.atVendor;
   const pct = x.qty ? Math.round(100 * x.returned / x.qty) : 0;
   const saved = S.extSaved[x.key];
   let h = `<div class="card ${saved ? 'saved' : ''} ${(x.late || x.dispute) && !saved ? 'late' : ''}" id="x_${id}">
@@ -1044,6 +1141,8 @@ function extCard(x) {
       <div class="fact" ${x.overdue ? 'style="background:var(--redBg)"' : ''}><b style="font-size:16px">${x.state === 'done' && x.backDate ? esc(shortDate(x.backDate)) : esc(shortDate(x.promised))}</b><span>${x.state === 'done' ? 'رجع كامل يوم' : (x.overdue ? 'الرجوع الموعود — متأخر ' + x.daysLate + ' يوم' : 'الرجوع الموعود')}</span></div>
     </div>`;
   if (x.returned) h += `<div class="bar" style="margin:-4px 0 8px"><i style="width:${pct}%"></i></div>`;
+  // v1.0.2: الإرسال على دفعات
+  if (q.sentQty > 0 && q.toSend > 0) h += `<div class="note blue">اتبعت ${q.sentQty} من ${x.qty} — فاضل <b>${q.toSend}</b> لسه متبعتش</div>`;
   if (saved) h += `<p class="stamp">${ICON_OK} ${esc(saved)}</p>`;
 
   // حالات المحادثة
@@ -1053,14 +1152,19 @@ function extCard(x) {
   if (x.pendingConfirm && !x.canConfirm && !open) h += `<div class="box amber">مستني تأكيد مدير الإنتاج إن ${x.pendingQty ? x.pendingQty + ' قطعة وصلوا' : 'الرجوع وصل'} فعلاً</div>`;
 
   if (open && open.mode === 'send') {
-    h += `<div class="confirm">تأكيد: الـ ${x.qty} قطعة اتبعتوا لـ «${esc(x.opName)}» النهارده؟</div>
-      <div class="btnrow"><button class="btn green" data-xgo="send">أيوه، اتبعت النهارده</button><button class="btn sec" data-xcancel="1">إلغاء</button></div>`;
+    const v = open.val || '';
+    h += `<p class="field">كام قطعة اتبعتت لـ «${esc(x.opName)}» النهارده؟</p>
+      <div class="qtybox"><button data-xstep="-1">−</button><div class="val" id="xval">${v === '' ? '0' : esc(v)}</div><button data-xstep="1">+</button></div>
+      <p class="csub" style="margin-top:6px">لسه متبعتش: <b>${q.toSend}</b> من ${x.qty}${q.sentQty ? ' (اتبعت قبل كده ' + q.sentQty + ')' : ''}${v !== '' && Number(v) > 0 && Number(v) < q.toSend ? ` — بعد الحفظ يفضل <b>${q.toSend - Number(v)}</b>` : ''}</p>`;
+    h += padHtml('xk');
+    h += `<button class="btn sec" style="margin-top:8px" data-xall="1">اتبعت الباقي كله (${q.toSend})</button>
+      <div class="btnrow"><button class="btn green" data-xgo="send">حفظ</button><button class="btn sec" data-xcancel="1">إلغاء</button></div>`;
   } else if (open && (open.mode === 'ret' || open.mode === 'correct')) {
     const v = open.val || '';
     const corr = open.mode === 'correct';
     h += corr ? `<p class="field">المجموع الصح اللي رجع لحد دلوقتي (كان متسجل ${x.returned})</p>` : `<p class="field">كام قطعة رجعت دلوقتي؟</p>`;
     h += `<div class="qtybox"><button data-xstep="-1">−</button><div class="val" id="xval">${v === '' ? '0' : esc(v)}</div><button data-xstep="1">+</button></div>`;
-    h += corr ? `<p class="csub" style="margin-top:6px">من 0 لـ ${x.qty}. بعد الحفظ مدير الإنتاج بيأكد تاني.</p>`
+    h += corr ? `<p class="csub" style="margin-top:6px">من 0 لـ ${q.sentQty} (اللي اتبعت للمورد). بعد الحفظ مدير الإنتاج بيأكد تاني.</p>`
       : `<p class="csub" style="margin-top:6px">الباقي عند المورد: <b>${left}</b>${v !== '' && Number(v) > 0 ? ` — بعد الحفظ يبقى المجموع <b>${x.returned + Number(v)}</b> من ${x.qty}` : ''}</p>`;
     h += padHtml('xk');
     if (!corr) h += `<button class="btn sec" style="margin-top:8px" data-xall="1">رجع الباقي كله (${left})</button>`;
@@ -1084,7 +1188,7 @@ function extCard(x) {
         <div class="btnrow"><button class="btn green" data-xgo="confirm">تمام وصلت</button><button class="btn red" data-xopen="dispute">لأ ماوصلتش</button></div></div>`;
     }
     let acts = '';
-    if (x.canSend) acts += `<button class="btn" data-xopen="send">اتبعت</button>`;
+    if (x.canSend) acts += `<button class="btn" data-xopen="send">${xq(x).sentQty ? 'اتبعت دفعة تانية' : 'اتبعت'}</button>`;
     if (x.canReturn) acts += `<button class="btn" data-xopen="ret">رجع</button>`;
     if (x.canUrge) acts += `<button class="btn amber" data-xopen="urge">استعجال</button>`;
     if (x.canNote) acts += `<button class="btn sec" data-xopen="note">${isBuyer() && (x.dispute || x.urgent) ? 'رد' : 'ملاحظة'}</button>`;
@@ -1106,7 +1210,7 @@ function bindExt() {
     const x = S.ext.items.find(i => 'x_' + cid(i.key) === card.id);
     if (!x) return;
     const q = s => card.querySelectorAll(s);
-    q('[data-xopen]').forEach(b => b.onclick = () => { S.extOpen = { key: x.key, mode: b.dataset.xopen, val: '', note: '' }; delete S.extSaved[x.key]; redrawExtCard(x); });
+    q('[data-xopen]').forEach(b => b.onclick = () => { const m = b.dataset.xopen; S.extOpen = { key: x.key, mode: m, val: m === 'send' ? String(xq(x).toSend) : '', note: '' }; delete S.extSaved[x.key]; redrawExtCard(x); });
     q('[data-xcancel]').forEach(b => b.onclick = () => { S.extOpen = null; redrawExtCard(x); });
     q('[data-xlog]').forEach(b => b.onclick = () => { (S.extLogs = S.extLogs || {})[x.key] = true; redrawExtCard(x); });
     q('[data-xread]').forEach(b => b.onclick = async () => {
@@ -1114,7 +1218,8 @@ function bindExt() {
       try { const r = await api('alertRead', { id: x.reply.id, text: x.reply.text }); if (!r.ok) { b.disabled = false; return toast(r.error); } x.reply = null; x.mine = x.ready || x.pendingConfirm; redrawExtCard(x); loadBadges(); }
       catch (e) { b.disabled = false; toast('مفيش اتصال، جرّب تاني'); }
     });
-    const max = S.extOpen && S.extOpen.mode === 'correct' ? x.qty : Math.max(0, x.qty - x.returned);
+    const xm = S.extOpen && S.extOpen.mode, xx = xq(x);
+    const max = xm === 'correct' ? xx.sentQty : xm === 'send' ? xx.toSend : xx.atVendor;
     q('[data-xk]').forEach(b => b.onclick = () => { S.extOpen.val = padKey(S.extOpen.val, b.dataset.xk, max); keepNote(); redrawExtCard(x); });
     q('[data-xstep]').forEach(b => b.onclick = () => { const v = Math.max(0, Math.min(max, Number(S.extOpen.val || 0) + Number(b.dataset.xstep))); S.extOpen.val = v || S.extOpen.mode === 'correct' ? String(v) : ''; keepNote(); redrawExtCard(x); });
     q('[data-xall]').forEach(b => b.onclick = () => { S.extOpen.val = String(max); redrawExtCard(x); });
@@ -1140,7 +1245,12 @@ async function extGo(x, mode, btn) {
   let body = { key: x.key }, action, okMsg;
   const o = S.extOpen || {};
   keepNote();
-  if (mode === 'send') { action = 'extSend'; okMsg = `اتسجل: اتبعت ${x.qty} قطعة النهارده`; }
+  if (mode === 'send') {
+    const add = Number(o.val || 0), left = xq(x).toSend;
+    if (!add) return toast('اكتب عدد القطع اللي اتبعت');
+    action = 'extSend'; body.qty = add;
+    okMsg = `اتسجل: اتبعت ${add} قطعة النهارده` + (add < left ? ` — فاضل ${left - add} لسه متبعتش` : '');
+  }
   else if (mode === 'ret') {
     const add = Number(o.val || 0);
     if (!add) return toast('اكتب عدد القطع اللي رجعت');
@@ -1181,8 +1291,9 @@ async function extGo(x, mode, btn) {
 const MR_STATUS = { 'مرسل': 'blue', 'معتمد': 'green', 'مرفوض': 'red', 'اتعمل طلب شراء': 'amber', 'اتعمل أمر شراء': 'amber', 'وصل جزئي': 'amber', 'وصل كامل': 'green' };
 function mrTag(s) { const c = MR_STATUS[s]; return `<span class="tag ${c === 'blue' ? '' : (c || 'gray')}">${esc(s === 'مرسل' ? 'مستني الاعتماد' : s)}</span>`; }
 
-async function loadMr() {
-  $('#main').innerHTML = '<div class="spin"></div>';
+async function loadMr(pre) {
+  const had = !!(S.mr && S.mr.lines);
+  if (!pre) { if (had) mrShow(); else $('#main').innerHTML = '<div class="spin"></div>'; }
   try {
     const [a, b] = await Promise.all([S.mr && S.mr.init ? Promise.resolve(S.mr.init) : api('mrInit'), api('mrList')]);
     if (!a.ok) throw new Error(a.error);
@@ -1190,6 +1301,11 @@ async function loadMr() {
     const u = S.user;
     if (!S.mr) S.mr = { view: u.mrApprove ? 'approve' : (u.mrSend ? 'new' : 'approved'), dec: {}, openReq: null, editor: null, confirm: false };
     S.mr.init = a; S.mr.lines = b.lines; S.mr.today = b.today || a.today; S.mr.emergency = b.emergency || null;
+    if (!pre && S.tab === 'mr' && (!had || idle('mr'))) mrShow();
+  } catch (e) { if (pre || had || S.tab !== 'mr') return; $('#main').innerHTML = `<p class="empty">مقدرتش أجيب طلب الخامات المساعدة<br>${esc(e.message)}</p><button class="btn" onclick="loadMr()">جرّب تاني</button>`; }
+}
+function mrShow() {
+    const u = S.user, a = S.mr.init;
     S.mr.draft = mrLoadDraft();
     // جاي من التنبيهات
     const g = S.mrGoto; S.mrGoto = null;
@@ -1200,7 +1316,6 @@ async function loadMr() {
       else if (g.view === 'new' && u.mrSend) { S.mr.view = 'new'; S.mr.openReq = null; if (a.depts.indexOf(g.dept) >= 0) S.mr.draft.dept = g.dept; if (g.type) mrSetType(g.type); mrSaveDraft(); }
     }
     drawMr();
-  } catch (e) { $('#main').innerHTML = `<p class="empty">مقدرتش أجيب طلب الخامات المساعدة<br>${esc(e.message)}</p><button class="btn" onclick="loadMr()">جرّب تاني</button>`; }
 }
 
 function mrLoadDraft() {
@@ -1552,16 +1667,17 @@ const PO_CHIP_CLS = { finance: 'amber', supply: '', partial: 'amber', full: 'gre
 const PUR_QUICK = ['هبعت صورة أوضح', 'هسأل المورد وأرد عليك', 'الرقم مكتوب في الملاحظة'];
 const IMG_MAX = 1600, IMG_Q = 0.8;
 
-async function loadPur(quiet) {
-  if (!quiet) $('#main').innerHTML = '<div class="spin"></div>';
+async function loadPur(quiet, pre) {
+  const had = !!S.pur;
+  S.purSaved = S.purSaved || {}; if (!S.purSec) S.purSec = 'prs';
+  if (!quiet && !pre) { if (had) drawPur(); else $('#main').innerHTML = '<div class="spin"></div>'; }
   try {
     const r = await api('pur');
     if (!r.ok) throw new Error(r.error);
-    S.pur = r; S.purSaved = S.purSaved || {};
+    S.pur = r;
     (S.badges = S.badges || {}).pur = r.alerts.length; paintBadges();
-    if (!S.purSec) S.purSec = 'prs';
-    drawPur();
-  } catch (e) { if (!quiet) $('#main').innerHTML = `<p class="empty">مقدرتش أجيب المشتريات<br>${esc(e.message)}</p><button class="btn" onclick="loadPur()">جرّب تاني</button>`; }
+    if (!pre && S.tab === 'pur' && (quiet || !had || idle('pur'))) drawPur();
+  } catch (e) { if (!quiet && !pre && !had) $('#main').innerHTML = `<p class="empty">مقدرتش أجيب المشتريات<br>${esc(e.message)}</p><button class="btn" onclick="loadPur()">جرّب تاني</button>`; }
 }
 
 function purAlertsFor(ref) { return (S.pur.alerts || []).filter(a => a.ref === ref); }
@@ -1572,7 +1688,7 @@ function drawPur() {
   if (S.tab !== 'pur' || !S.pur) return;
   const P = S.pur;
   let h = `<div id="shoot">${shootHtml()}</div>`;
-  if (P.missingTabs && P.missingTabs.length) h += `<div class="note amber">تاب ${P.missingTabs.map(t => '«' + esc(t) + '»').join(' و')} لسه مش موجود في ملف البيانات — أ. شاذلي بيجهّزه.</div>`;
+  if (P.missingTabs && P.missingTabs.length) h += `<div class="note amber">تاب ${P.missingTabs.map(t => '«' + esc(t) + '»').join(' و')} لسه مش موجود في ملف البيانات.</div>`;
   // ناقص بيانات
   const miss = P.photos.filter(g => g.status === 'ناقص بيانات');
   if (miss.length) h += `<h2 style="margin-top:14px">صور ناقصة بيانات (${miss.filter(g => g.missing).length})</h2>` + miss.map(missCard).join('');
@@ -1598,7 +1714,7 @@ function drawPur() {
       h += `<button class="btn sec" style="margin-top:6px" data-pdone="pos">${S.purShowDone === 'pos' ? 'اخفي اللي وصلت' : 'وصلت كامل (' + fullPo.length + ')'}</button>`;
       if (S.purShowDone === 'pos') h += '<div style="margin-top:10px">' + fullPo.map(poCard).join('') + '</div>';
     }
-    h += '<p class="csub" style="text-align:center;margin:10px 0 0">أوامر الشراء والتوريدات بيسجلها أ. شاذلي — هنا عرض بس.</p>';
+    h += '<p class="csub" style="text-align:center;margin:10px 0 0">أوامر الشراء والتوريدات هنا للعرض بس.</p>';
   } else {
     if (!P.photos.length) h += '<p class="empty">لسه مفيش صور اتبعتت</p>';
     h += P.photos.slice().reverse().slice(0, 30).map(phCard).join('');
@@ -1672,21 +1788,21 @@ function phThumbs(g) { return `<div class="phrow">${g.ids.slice(0, 4).map(id => 
 function phCard(g) {
   return `<div class="card" data-ref="${esc('ph:' + g.no)}"><div class="rowb" style="align-items:flex-start"><div><p class="ctitle" style="font-size:17px">${esc(g.type)}</p>
     <p class="csub">${esc(g.no)} · ${esc(g.at)}${g.pages > 1 ? ' · ' + pagesText(g.pages) : ''}</p>${g.note ? `<p class="csub">${esc(g.note)}</p>` : ''}${g.ref ? `<p class="csub">المرجع: ${esc(g.ref)}</p>` : ''}</div>
-    <span class="tag ${PH_TAG[g.status] || 'gray'}">${esc(g.status === 'جديدة' ? 'مستنية أ. شاذلي' : g.status)}</span></div>${phThumbs(g)}</div>`;
+    <span class="tag ${PH_TAG[g.status] || 'gray'}">${esc(g.status === 'جديدة' ? 'مستنية المراجعة' : g.status)}</span></div>${phThumbs(g)}</div>`;
 }
 function missCard(g) {
   const ref = 'ph:' + g.no, saved = S.purSaved[ref], val = (S.purReply && S.purReply.no === g.no) ? S.purReply.text : '';
   let h = `<div class="card ${g.missing && !saved ? 'late' : ''} ${saved ? 'saved' : ''}" data-ref="${esc(ref)}" id="ph_${cid(g.no)}"><div class="rowb" style="align-items:flex-start"><div><p class="ctitle" style="font-size:17px">صورة ناقصة بيانات: ${esc(g.type)}</p>
     <p class="csub">${esc(g.no)} · ${esc(g.at)}${g.by ? ' · ' + esc(g.by) : ''}</p></div><span class="tag ${g.missing ? 'red' : ''}">${g.missing ? 'محتاج ردك' : 'اترد'}</span></div>`;
-  if (g.shazlyNote) h += `<div class="box red">أ. شاذلي: «${esc(g.shazlyNote)}»</div>`;
+  if (g.shazlyNote) h += `<div class="box red">ملاحظة المراجعة: «${esc(g.shazlyNote)}»</div>`;
   h += phThumbs(g);
   if (g.reply) h += `<div class="log">${g.reply.split('\n').slice(-3).map(l => `<div>${esc(l)}</div>`).join('')}</div>`;
   if (saved) h += `<p class="stamp">${ICON_OK} ${esc(saved)}</p>`;
   if (g.missing) {
     h += `<div class="pick" style="margin-top:10px">${PUR_QUICK.map(c => `<button class="chip" data-pquick="${esc(c)}">${esc(c)}</button>`).join('')}</div>
-      <input class="txt" id="prep_${cid(g.no)}" style="margin-top:8px" maxlength="300" placeholder="ردك على أ. شاذلي" value="${esc(val)}">
+      <input class="txt" id="prep_${cid(g.no)}" style="margin-top:8px" maxlength="300" placeholder="ردك على الملاحظة" value="${esc(val)}">
       <div class="btnrow"><button class="btn" data-preply="1">ابعت الرد</button><button class="btn sec icbtn" data-pagain="1">${ICON_CAM}صوّر تاني</button></div>`;
-  } else h += '<p class="csub" style="margin-top:8px">ردك وصل — مستني أ. شاذلي يراجع</p>';
+  } else h += '<p class="csub" style="margin-top:8px">ردك وصل — مستني المراجعة</p>';
   return h + '</div>';
 }
 
@@ -1738,12 +1854,12 @@ async function purReplyGo(g, text, btn) {
     const r = await api('purReply', { no: g.no, text });
     if (!r.ok) { btn.disabled = false; return toast(r.error); }
     S.purReply = null;
-    S.purSaved['ph:' + g.no] = 'الرد اتبعت لأ. شاذلي';
+    S.purSaved['ph:' + g.no] = 'الرد اتبعت';
     const i = S.pur.photos.findIndex(x => x.no === g.no);
     if (r.photo) S.pur.photos[i] = r.photo;
     S.pur.alerts = S.pur.alerts.filter(a => a.ref !== 'ph:' + g.no);
     (S.badges = S.badges || {}).pur = S.pur.alerts.length; paintBadges();
-    toast('الرد اتبعت لأ. شاذلي', true);
+    toast('الرد اتبعت', true);
     drawPur(); loadBadges();
   } catch (e) { btn.disabled = false; toast('مااتبعتش — مفيش اتصال، جرّب تاني'); }
 }
@@ -1752,7 +1868,7 @@ async function purReplyGo(g, text, btn) {
 function shootHtml() {
   const s = S.shoot;
   if (!s || s.step === 'idle') {
-    return `<button class="btn bigbtn" id="shootGo">${ICON_CAM}صوّر</button>${s && s.done ? `<div class="box green" id="shootDone">${ICON_OK} اتبعتت لأ. شاذلي — ${esc(s.done)}</div>` : ''}`;
+    return `<button class="btn bigbtn" id="shootGo">${ICON_CAM}صوّر</button>${s && s.done ? `<div class="box green" id="shootDone">${ICON_OK} اتبعتت للمراجعة — ${esc(s.done)}</div>` : ''}`;
   }
   if (s.step === 'type') {
     return `<div class="card shootcard"><div class="rowb"><p class="ctitle">صوّر إيه؟</p><button class="btn ghost" style="width:auto" data-scancel="1">إلغاء</button></div>
@@ -1771,7 +1887,7 @@ function shootHtml() {
       if (s.step === 'fail') h += `<div class="box red">مااتبعتش كله (${done} من ${s.pages.length}) — ${esc(s.err || 'مفيش اتصال')}. اضغط «ابعت» تاني يكمّل من مكانه.</div>`;
       if (!done) h += `<button class="btn sec icbtn" style="margin-top:10px" data-smore="1">${ICON_CAM}صفحة تانية</button>`;
       h += `<input class="txt" id="snote" style="margin-top:10px" maxlength="200" placeholder="ملاحظة في سطر (اختياري)" value="${esc(s.note || '')}">
-        <button class="btn green bigbtn" style="margin-top:10px" data-ssend="1">ابعت لأ. شاذلي</button>`;
+        <button class="btn green bigbtn" style="margin-top:10px" data-ssend="1">ابعت</button>`;
     }
     return h + '</div>';
   }
@@ -1847,8 +1963,8 @@ async function sendShoot() {
     }
     const no = s.base;
     S.shoot = { step: 'idle', done: no };
-    toast('اتبعتت لأ. شاذلي', true);
-    if (s.replaces) S.purSaved['ph:' + s.replaces] = 'اتصورت تاني (' + no + ') — أ. شاذلي هيراجعها';
+    toast('اتبعتت للمراجعة', true);
+    if (s.replaces) S.purSaved['ph:' + s.replaces] = 'اتصورت تاني (' + no + ') — هتتراجع';
     await loadPur(true);
     setTimeout(() => { if (S.shoot && S.shoot.done === no) { S.shoot = { step: 'idle' }; redrawShoot(); } }, 6000);
   } catch (e) { s.step = 'fail'; s.err = e.message && e.message.length < 120 ? e.message : 'مفيش اتصال'; redrawShoot(); }
@@ -2404,10 +2520,11 @@ const Demo = (() => {
   };
   const daysBetween = (a, b) => Math.round((parseIso(b) - parseIso(a)) / 864e5);
   const extState = (x, today) => {
-    const state = !x.sent && !x.returned ? 'notsent' : (x.qty && x.returned >= x.qty ? 'done' : (x.returned > 0 ? 'partial' : 'out'));
-    const away = state === 'out' || state === 'partial';
+    const sentQty = x.sentQty != null ? x.sentQty : (x.sent ? x.qty : 0);
+    const state = !sentQty && !x.returned ? 'notsent' : (x.qty && x.returned >= x.qty ? 'done' : (x.returned > 0 ? 'partial' : 'out'));
+    const toSend = Math.max(0, x.qty - sentQty), atVendor = Math.max(0, sentQty - x.returned), away = atVendor > 0;
     const overdue = away && x.promised < today;
-    return { state, ready: state === 'notsent' && x.planSend <= today, late: (state === 'notsent' && x.planSend < today) || overdue, overdue, daysLate: overdue ? daysBetween(x.promised, today) : 0, partial: state === 'partial' };
+    return { state, sentQty, toSend, atVendor, ready: toSend > 0 && x.planSend <= today, late: (toSend > 0 && x.planSend < today) || overdue, overdue, daysLate: overdue ? daysBetween(x.promised, today) : 0, partial: state === 'partial' };
   };
   const extView = u => {
     const ops = u.role === 'مدير عمليات', pm = u.role === 'مدير إنتاج', buy = u.role === 'مسؤول مشتريات';
@@ -2416,7 +2533,7 @@ const Demo = (() => {
       if (!(ops || buy || (pm && canEdit(u, dept)))) return null;
       const w = WOS[x.wo] || {};
       const key = x.item + '|' + x.op + '|' + x.wo;
-      const st = extState(x, days[0]), th = thread(x.notes), away = st.state === 'out' || st.state === 'partial';
+      const st = extState(x, days[0]), th = thread(x.notes), away = st.atVendor > 0;
       const isPm = ops || (pm && canEdit(u, dept)), isBuy = ops || buy;
       const rid = th.reply ? 'reply|' + key + '|' + th.reply.ts : '';
       const o = Object.assign({ key, part: PARTS[x.item] || '', dept, so: w.so || '', project: w.project || '', client: w.client || '', product: w.product || '' }, x, st, {
@@ -2424,7 +2541,7 @@ const Demo = (() => {
         dispute: th.dispute ? { ts: th.dispute.ts, name: th.dispute.name, note: th.dispute.note } : null,
         urgent: th.urgent && st.state !== 'done' ? { ts: th.urgent.ts, name: th.urgent.name, note: th.urgent.note } : null,
         reply: th.reply && !th.pending && pm && !readIds.has(u.name + rid) ? { id: rid, ts: th.reply.ts, name: th.reply.name, text: th.reply.text } : null,
-        canSend: isPm && st.state === 'notsent', canReturn: isBuy && away, canCorrect: isBuy && !!x.sent && x.returned > 0,
+        canSend: isPm && st.toSend > 0, canReturn: isBuy && away, canCorrect: isBuy && st.sentQty > 0 && x.returned > 0,
         canConfirm: isPm && th.pending, canUrge: isPm && away, canNote: true, canRecord: isPm });
       o.mine = pm ? (o.ready || o.pendingConfirm || !!o.reply) : buy ? (o.overdue || !!o.urgent || !!o.dispute) : (o.ready || o.overdue || o.pendingConfirm || !!o.dispute || !!o.urgent);
       return o;
@@ -2489,7 +2606,7 @@ const Demo = (() => {
       groups.forEach(g => { if (g.ref === o.no) g.ids.forEach(id => { if (o.photos.indexOf(id) < 0) o.photos.push(id); }); });
     });
     const al = [];
-    groups.forEach(g => { if (g.missing) al.push({ id: 'pm' + g.no, type: 'pur_missing', level: 'red', tab: 'pur', ref: 'ph:' + g.no, text: 'صورة ناقصة بيانات: ' + g.type + ' ' + g.no, sub: 'أ. شاذلي: ' + g.shazlyNote + ' · رد عليه أو صوّر تاني' }); });
+    groups.forEach(g => { if (g.missing) al.push({ id: 'pm' + g.no, type: 'pur_missing', level: 'red', tab: 'pur', ref: 'ph:' + g.no, text: 'صورة ناقصة بيانات: ' + g.type + ' ' + g.no, sub: 'ملاحظة المراجعة: ' + g.shazlyNote + ' · رد عليه أو صوّر تاني' }); });
     pos.forEach(o => { const who = o.no + ' — ' + o.supplier; o.batches.forEach(b => { const what = b.name + ' ' + b.expQty + ' ' + (b.unit || '') + (o.project ? ' · ' + o.project : '');
       if (b.state === 'late') al.push({ id: 'pl' + o.no + b.batch, type: 'pur_late', level: 'red', tab: 'pur', ref: 'po:' + o.no, text: 'دفعة متأخرة ' + b.daysLate + ' ' + (b.daysLate === 1 ? 'يوم' : 'أيام') + ': ' + who, sub: what + ' · كانت متوقعة ' + b.expDate });
       if (b.state === 'today') al.push({ id: 'pt' + o.no + b.batch, type: 'pur_today', level: 'amber', tab: 'pur', ref: 'po:' + o.no, text: 'دفعة متوقعة النهارده: ' + who, sub: what });
@@ -2609,6 +2726,7 @@ const Demo = (() => {
         me = u; return wait({ ok: true, token: 'demo', user: pub(u) });
       case 'setPin': pins[u.name] = b.pin; LS.set('demoPins', JSON.stringify(pins)); me = u; return wait({ ok: true, token: 'demo', user: pub(u) });
       case 'me': me = u; return wait(u ? { ok: true, user: pub(u) } : { ok: false, error: 'ادخل تاني' });
+      case 'team': return wait(u && u.role === 'مدير عمليات' ? { ok: true, users: users.filter(x => x.active !== false).map(pub) } : { ok: false, error: 'الشاشة دي لمدير العمليات بس' });
       case 'schedule': {
         const all = u.depts.indexOf('كل الأقسام') >= 0;
         const list = tasks.filter(t => (all || u.viewAll || canEdit(u, t.dept))).map(t => Object.assign(t, { editable: canEdit(u, t.dept) && t.date === days[0] && !(u.role === 'مشرف' && t.outsourced) }));
@@ -2658,16 +2776,25 @@ const Demo = (() => {
         const isPm = v.canRecord, isBuy = u.role === 'مسؤول مشتريات' || u.role === 'مدير عمليات';
         if ((b.action === 'extSend' || b.action === 'extConfirm' || b.action === 'extUrge') && !isPm) return wait({ ok: false, error: 'ده بيسجله مدير الإنتاج' });
         if ((b.action === 'extReturn' || b.action === 'extCorrect') && !isBuy) return wait({ ok: false, error: 'الرجوع بيسجله مسؤول المشتريات (أ. شريف)' });
-        if (b.action === 'extSend') { if (x.sent) return wait({ ok: false, error: 'متسجل إنه اتبعت' }); x.sent = days[0]; x.status = 'عند المورد'; addLog(x, u, 'اتبعت ' + x.qty + ' قطعة'); }
+        if (b.action === 'extSend') {
+          const was = extState(x, days[0]).sentQty, left = x.qty - was;
+          if (!left) return wait({ ok: false, error: 'الكمية كلها متسجل إنها اتبعت' });
+          const add = b.qty == null || b.qty === '' ? left : Math.floor(Number(b.qty));
+          if (!(add > 0) || add > left) return wait({ ok: false, error: 'العدد لازم من 1 لـ ' + left });
+          x.sentQty = was + add; if (!x.sent) x.sent = days[0]; if (!x.returned) x.status = 'عند المورد';
+          addLog(x, u, 'اتبعت ' + add + ' قطعة' + (x.sentQty < x.qty || was ? ' — المجموع ' + x.sentQty + ' من ' + x.qty : ''));
+        }
         if (b.action === 'extReturn') {
           const add = Math.floor(Number(b.add)); if (!(add > 0)) return wait({ ok: false, error: 'اكتب عدد القطع اللي رجعت' });
-          if (!x.sent) return wait({ ok: false, error: 'البند لسه متسجلش إنه اتبعت' });
-          if (x.returned + add > x.qty) return wait({ ok: false, error: 'أكبر من الباقي عند المورد (' + (x.qty - x.returned) + ')' });
+          const sq = extState(x, days[0]).sentQty;
+          if (!sq) return wait({ ok: false, error: 'البند لسه متسجلش إنه اتبعت' });
+          if (x.returned + add > sq) return wait({ ok: false, error: 'أكبر من الباقي عند المورد (' + (sq - x.returned) + ')' });
           x.returned += add; const full = x.returned >= x.qty; x.status = full ? 'رجع كامل' : 'رجع جزئي'; if (full) x.backDate = days[0];
           addLog(x, u, 'رجع ' + add + ' — المجموع ' + x.returned + ' من ' + x.qty);
         }
         if (b.action === 'extCorrect') {
-          const t = Math.floor(Number(b.total)); if (!(t >= 0) || t > x.qty) return wait({ ok: false, error: 'المجموع لازم من 0 لـ ' + x.qty });
+          const sq2 = extState(x, days[0]).sentQty;
+          const t = Math.floor(Number(b.total)); if (!(t >= 0) || t > sq2) return wait({ ok: false, error: 'المجموع لازم من 0 لـ ' + sq2 });
           if (t === x.returned) return wait({ ok: false, error: 'نفس الرقم المتسجل (' + t + ')' });
           const was = x.returned; x.returned = t; x.status = t >= x.qty ? 'رجع كامل' : t > 0 ? 'رجع جزئي' : 'عند المورد'; x.backDate = t >= x.qty ? (x.backDate || days[0]) : '';
           addLog(x, u, 'تصحيح الراجع: المجموع ' + t + ' من ' + x.qty + ' (كان ' + was + ')' + (b.note ? ' — ' + b.note : ''));
