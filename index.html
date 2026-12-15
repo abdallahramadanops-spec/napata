@@ -883,8 +883,8 @@ function drawOrders() {
       const open = XO.has(o.so);
       const pl = open ? '<div class="plist">' + o.products.map(p => `<div class="pi"><p class="pn">${esc(p.name)}</p><p class="csub">${woTag(p.wo)} · ${qtyText(p)} · الإنجاز <b>${p.progress}%</b></p><div class="bar"><i style="width:${p.progress}%"></i></div></div>`).join('') + '</div>' : '';
       h += `<div class="card tap" data-o="${i}"><div class="rowb"><div><p class="ctitle">${esc(o.project)}</p><p class="csub">${esc(o.client)} · ${esc(o.so)}</p></div>${statusTag(o.status)}</div>
-        <div class="prow"><p class="csub" style="margin:0">${o.products.length} ${o.products.length === 1 ? 'منتج' : 'منتجات'} · الإنجاز ${avg}%</p>${o.products.length ? xBtn('data-xo', o.so, open) : ''}</div>${pl}
-        ${o.due ? `<p class="csub">التسليم المخطط: <b>${esc(fmtDate(o.due))}</b></p>` : ''}<div class="bar"><i style="width:${avg}%"></i></div></div>`;
+        <div class="prow"><p class="csub" style="margin:0">${o.products.length} ${o.products.length === 1 ? 'منتج' : 'منتجات'} · الإنجاز ${avg}%</p>${o.products.length ? xBtn('data-xo', o.so, open) : ''}</div>
+        ${o.due ? `<p class="csub">التسليم المخطط: <b>${esc(fmtDate(o.due))}</b></p>` : ''}<div class="bar"><i style="width:${avg}%"></i></div>${pl}</div>`;
     });
   } else {
     const o = S.orders[S.openOrder - 1];
