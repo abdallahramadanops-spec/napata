@@ -92,6 +92,15 @@ h2{font-size:19px;margin:4px 0 10px}
 .mini:last-child{border-bottom:0}
 .bar{height:10px;background:#E3E8EE;border-radius:999px;overflow:hidden;margin-top:6px}
 .bar i{display:block;height:100%;background:var(--green)}
+/* v1.0.5: رقم أمر الشغل + زرار عرض منتجات المشروع */
+.wo{color:var(--blue);font-weight:600;font-size:13px;direction:ltr;unicode-bidi:isolate}
+.prow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}
+.xbtn{min-height:40px;padding:0 12px;background:var(--blueBg);color:var(--blue);font-size:14px;font-weight:600;border-radius:999px;white-space:nowrap;flex:none}
+.plist{margin-top:8px;border-top:1px solid var(--line)}
+.plist .pi{padding:8px 0;border-bottom:1px solid var(--line)}
+.plist .pi:last-child{border-bottom:0}
+.plist .pn{font-weight:600;font-size:15px;margin:0}
+.plist .bar{height:6px}
 .nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom);z-index:6}
 .nav div{display:flex;max-width:560px;width:100%}
 .nav button{flex:1;background:transparent;border-radius:0;min-height:60px;color:var(--muted);font-size:15px;font-weight:600}
@@ -618,6 +627,7 @@ function drawWork() {
   document.querySelectorAll('[data-day]').forEach(b => b.onclick = () => { S.day = b.dataset.day; S.path = []; drawWork(); });
   document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => { S.view = b.dataset.view; LS.set('view', S.view); drawWork(); });
   document.querySelectorAll('[data-open]').forEach(c => c.onclick = () => { S.path = JSON.parse(c.dataset.open); drawWork(); window.scrollTo(0, 0); });
+  bindX('data-xw', XW, drawWork);
   const bk = $('#back'); if (bk) bk.onclick = () => { S.path = []; drawWork(); };
   const gt = $('#goTmr'); if (gt) gt.onclick = () => { S.day = 'tomorrow'; S.path = []; drawWork(); };
   const sb = $('#saveBack'); if (sb) sb.onclick = saveBack;
@@ -658,13 +668,29 @@ function groupBy(arr, f) { const m = new Map(); arr.forEach(x => { const k = f(x
 function stat(tasks) { const mine = tasks.filter(mineToday); const d = mine.filter(t => t.done !== null).length; return mine.length ? (d === mine.length ? `<span class="tag green">اتسجل ${d}/${mine.length}</span>` : `<span class="tag">${d}/${mine.length}</span>`) : ''; }
 function productName(p) { return p.replace(/^[A-Z]{2,}\d+\s*/, ''); }
 function productCode(p) { const m = p.match(/^([A-Z]{2,}\d+)/); return m ? m[1] : ''; }
+// v1.0.5: رقم أمر الشغل + زرار يفتح/يقفل قايمة منتجات المشروع جوه الكارت (من غير ما يدخل على المشروع)
+function woTag(wo) { return wo ? `<span class="wo">${esc(wo)}</span>` : ''; }
+function woProgress(wo) { if (!S.orders || !wo) return null; for (const o of S.orders) for (const p of o.products) if (p.wo === wo) return p; return null; }
+function xBtn(attr, key, open, n) { return `<button class="xbtn" ${attr}="${esc(key)}" aria-expanded="${open}">${open ? '▲ إخفاء' : '▼ عرض'} المنتجات</button>`; }
+function bindX(attr, set, redraw) { document.querySelectorAll('[' + attr + ']').forEach(b => b.onclick = e => { e.stopPropagation(); const k = b.getAttribute(attr); if (set.has(k)) set.delete(k); else set.add(k); redraw(); }); }
+var XW = new Set(), XO = new Set();
 
 function projectCards(tasks) {
   let h = '';
   groupBy(tasks, t => t.project).forEach((list, proj) => {
-    const prods = groupBy(list, t => t.product);
+    const prods = groupBy(list, t => t.wo || t.product);
+    const open = XW.has(proj);
+    let pl = '';
+    if (open) {
+      pl = '<div class="plist">';
+      prods.forEach(ts => {
+        const t = ts[0], pr = woProgress(t.wo);
+        pl += `<div class="pi"><p class="pn">${esc(productName(t.product))}</p><p class="csub">${woTag(t.wo)} · الكمية ${t.productQty} · ${ts.length} مهمة${pr ? ' · الإنجاز <b>' + pr.progress + '%</b>' : ''}</p>${pr ? `<div class="bar"><i style="width:${pr.progress}%"></i></div>` : ''}</div>`;
+      });
+      pl += '</div>';
+    }
     h += `<div class="card tap" data-open='${esc(JSON.stringify(['p', proj]))}'><div class="rowb"><div><p class="ctitle">${esc(proj)}</p><p class="csub">${esc(list[0].client)} · ${esc(list[0].so)}</p></div>${stat(list)}</div>
-      <p class="csub" style="margin-top:8px">${prods.size} ${prods.size > 1 ? 'منتجات' : 'منتج'} · ${list.length} مهمة</p></div>`;
+      <div class="prow"><p class="csub" style="margin:0">${prods.size} ${prods.size > 1 ? 'منتجات' : 'منتج'} · ${list.length} مهمة</p>${xBtn('data-xw', proj, open)}</div>${pl}</div>`;
   });
   return h;
 }
@@ -685,15 +711,16 @@ function drillView(tasks) {
   if (kind === 'p') {
     const list = tasks.filter(t => t.project === key);
     h += `<h2>${esc(key)}</h2>`;
-    groupBy(list, t => t.product).forEach((pl, prod) => {
+    groupBy(list, t => t.wo || t.product).forEach(pl => {
+      const prod = pl[0].product;
       const pc = pl[0].productCode || productCode(prod);
-      h += `<div class="prodhead"><img class="thumb" data-code="${esc(pc)}" alt=""><div class="grow"><p class="ctitle">${esc(productName(prod))}</p><p class="csub">${esc(pc)} · الكمية ${pl[0].productQty}</p></div>${dwgBtn(pc, productName(prod))}</div>`;
+      h += `<div class="prodhead"><img class="thumb" data-code="${esc(pc)}" alt=""><div class="grow"><p class="ctitle">${esc(productName(prod))}</p><p class="csub">أمر الشغل ${woTag(pl[0].wo)}</p><p class="csub">${esc(pc)} · الكمية ${pl[0].productQty}</p></div>${dwgBtn(pc, productName(prod))}</div>`;
       h += pl.map(t => taskCard(t, `${t.part} · ${t.stage}`, '')).join('');
     });
   } else {
     const list = tasks.filter(t => t.stage === key);
     h += `<h2>${esc(key)}</h2>`;
-    h += list.map(t => taskCard(t, t.part, `${t.project} · ${productName(t.product)}`)).join('');
+    h += list.map(t => taskCard(t, t.part, `${t.project} · ${productName(t.product)}${t.wo ? ' · ' + t.wo : ''}`)).join('');
   }
   const mine = tasks.filter(t => (kind === 'p' ? t.project === key : t.stage === key) && t.editable);
   if (mine.length) h += `<button class="btn" id="saveBack" style="margin:8px 0 24px">حفظ والرجوع</button>`;
@@ -828,7 +855,7 @@ function weekView() {
     const pcs = list.reduce((a, t) => a + t.required, 0);
     h += `<p class="daytitle">${esc(dayName(day))}${list.length ? ` <span class="tag gray">${list.length} مهمة · ${pcs} قطعة</span>` : ''}</p>`;
     if (!list.length) { h += '<div class="card ro"><p class="csub">مفيش شغل للقسم ده</p></div>'; return; }
-    groupBy(list, t => t.project + ' · ' + productName(t.product)).forEach((pl, k) => {
+    groupBy(list, t => t.project + ' · ' + productName(t.product) + (t.wo ? ' · ' + t.wo : '')).forEach((pl, k) => {
       h += `<div class="card ro"><p class="ctitle" style="font-size:16px">${esc(k)}</p>${pl.map(t => `<div class="mini"><span>${esc(t.part)} · ${esc(t.stage)}<br><small class="muted">${esc(t.machine)}${day === S.data.today && t.done !== null ? ' · اتسجل ' + t.done : ''}</small></span><b>${t.required}</b></div>`).join('')}</div>`;
     });
   });
@@ -853,8 +880,10 @@ function drawOrders() {
     if (!S.orders.length) h = '<p class="empty">مفيش أوردرات شغالة</p>';
     S.orders.forEach((o, i) => {
       const avg = o.products.length ? Math.round(o.products.reduce((a, p) => a + p.progress, 0) / o.products.length) : 0;
+      const open = XO.has(o.so);
+      const pl = open ? '<div class="plist">' + o.products.map(p => `<div class="pi"><p class="pn">${esc(p.name)}</p><p class="csub">${woTag(p.wo)} · ${qtyText(p)} · الإنجاز <b>${p.progress}%</b></p><div class="bar"><i style="width:${p.progress}%"></i></div></div>`).join('') + '</div>' : '';
       h += `<div class="card tap" data-o="${i}"><div class="rowb"><div><p class="ctitle">${esc(o.project)}</p><p class="csub">${esc(o.client)} · ${esc(o.so)}</p></div>${statusTag(o.status)}</div>
-        <p class="csub" style="margin-top:8px">${o.products.length} منتجات · الإنجاز ${avg}%</p>
+        <div class="prow"><p class="csub" style="margin:0">${o.products.length} ${o.products.length === 1 ? 'منتج' : 'منتجات'} · الإنجاز ${avg}%</p>${o.products.length ? xBtn('data-xo', o.so, open) : ''}</div>${pl}
         ${o.due ? `<p class="csub">التسليم المخطط: <b>${esc(fmtDate(o.due))}</b></p>` : ''}<div class="bar"><i style="width:${avg}%"></i></div></div>`;
     });
   } else {
@@ -863,7 +892,7 @@ function drawOrders() {
       ${o.due ? `<div class="note blue">التسليم المخطط للمشروع (موعد الانتهاء المتوقع): <b>${esc(fmtDate(o.due))}</b></div>` : ''}<div style="height:10px"></div>`;
     o.products.forEach(p => {
       h += `<div class="card"><div class="rowb" style="justify-content:flex-start;align-items:flex-start"><img class="thumb bigthumb" data-img="${esc(p.image)}" alt="">
-        <div style="flex:1"><p class="ctitle" style="font-size:16px">${esc(p.name)}</p><p class="csub">${esc(p.code)} · ${qtyText(p)}</p>
+        <div style="flex:1"><p class="ctitle" style="font-size:16px">${esc(p.name)}</p><p class="csub">أمر الشغل ${woTag(p.wo)}</p><p class="csub">${esc(p.code)} · ${qtyText(p)}</p>
         <p class="csub">منتج نهائي: <b>${p.finished || 0}</b> من ${p.qty}</p>
         ${p.due ? `<p class="csub">التسليم المخطط: <b>${esc(fmtDate(p.due))}</b></p>` : ''}
         <p class="csub">الإنجاز <b>${p.progress}%</b></p><div class="bar"><i style="width:${p.progress}%"></i></div></div></div>
@@ -873,6 +902,7 @@ function drawOrders() {
   }
   $('#main').innerHTML = h;
   document.querySelectorAll('[data-o]').forEach(c => c.onclick = () => { S.openOrder = Number(c.dataset.o) + 1; drawOrders(); window.scrollTo(0, 0); });
+  bindX('data-xo', XO, drawOrders);
   const b = $('#oback'); if (b) b.onclick = () => { S.openOrder = null; drawOrders(); };
   document.querySelectorAll('[data-fin]').forEach(btn => btn.onclick = () => { S.finOpen = btn.dataset.fin; drawOrders(); });
   document.querySelectorAll('[data-fincancel]').forEach(btn => btn.onclick = () => { S.finOpen = null; drawOrders(); });
