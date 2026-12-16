@@ -681,7 +681,7 @@ function sendBar() {
   el.innerHTML = `<div class="sendbar"><button class="btn ${sent ? 'green' : ''}" id="sendBtn">${sent ? 'التقرير اتبعت ' + esc(sent.at.slice(11)) + ' — ابعت تاني' : 'إرسال تقرير اليوم'}</button></div>`;
   $('#sendBtn').onclick = async () => {
     const miss = t.filter(x => x.done === null).length;
-    if (miss) return toast(`فاضل ${miss} ${miss === 1 ? 'مهمة' : 'مهام'} مش متسجلة`);
+    if (miss) return toast(`فاضل ${miss} ${miss >= 3 && miss <= 10 ? 'مهام' : 'مهمة'} مش متسجلة`);
     const r = await api('report', { dept: S.dept });
     if (!r.ok) return toast(r.error);
     (S.data.reports = S.data.reports || []).push({ date: S.data.today, dept: S.dept, by: S.user.name, at: r.sentAt });
@@ -773,7 +773,7 @@ async function saveBack() {
   const left = list.filter(t => t.done === null).length;
   S.path = []; drawWork(); window.scrollTo(0, 0);
   if (S.reviewAfter && V11()) { const dp = S.reviewAfter; S.reviewAfter = null; openReview(dp); }
-  toast(saved ? `اتحفظ ${saved} ${saved === 1 ? 'مهمة' : 'مهام'}${left ? ' — فاضل ' + left + ' مش متسجلة' : ''}` : (left ? `فاضل ${left} مش متسجلة` : 'كله متسجل'), !left);
+  toast(saved ? `اتحفظ ${saved} ${saved >= 3 && saved <= 10 ? 'مهام' : 'مهمة'}${left ? ' — فاضل ' + left + ' مش متسجلة' : ''}` : (left ? `فاضل ${left} مش متسجلة` : 'كله متسجل'), !left);
 }
 
 function taskCard(t, title, sub) {
@@ -870,7 +870,7 @@ async function commit(code, silent) {
   try {
     const r = await api('save', { code, qty, reason: qty < t.required ? d.reason : '' });
     if (!r.ok) { toast(r.error); return false; }
-    t.done = r.qty; t.reason = r.reason; t.by = r.by;
+    t.done = r.qty; t.reason = r.reason; t.by = r.by; t.auto = false;
     delete S.draft[code];
     if (!silent) { drawWork(); toast('اتحفظ', true); if (S.reviewAfter && V11() && !S.path.length) { const dp = S.reviewAfter; S.reviewAfter = null; openReview(dp); } }
     return true;
@@ -2199,10 +2199,12 @@ function openPage(title, sub, html) {
 }
 
 /* ---------- مراجعة التقرير قبل الإرسال ---------- */
+function cnt(n, s) { return n === 1 ? 'مهمة واحدة ' + s : n + (n >= 3 && n <= 10 ? ' مهام ' : ' مهمة ') + s; }
 function taskState(t) {
   const d = t.done;
   if (d === null) return { k: 'miss', cls: 'gray', txt: 'ما اتسجلش — هيتبعت صفر' };
   if (d >= t.required) return { k: 'full', cls: 'green', txt: 'تمام' };
+  if (d === 0 && t.auto) return { k: 'auto', cls: 'gray', txt: 'ما اتسجلش — اتبعت صفر' };
   if (d === 0 && !t.reason) return { k: 'zeroNo', cls: 'red', txt: 'ما اتعملش خالص وما اتكتبش السبب' };
   if (!t.reason) return { k: 'lessNo', cls: 'amber', txt: 'أقل من المطلوب من غير سبب' };
   return { k: d === 0 ? 'zero' : 'less', cls: 'gray', txt: (d === 0 ? 'ما اتعملش — ' : 'أقل — ') + t.reason };
@@ -2225,10 +2227,12 @@ function openReview(dept, ro) {
     let h = `<div class="facts" style="grid-template-columns:1fr 1fr 1fr">
       <div class="fact"><b style="color:var(--green)">${n(['full'])}</b><span>مكتمل</span></div>
       <div class="fact"><b>${n(['less', 'lessNo'])}</b><span>أقل من المطلوب</span></div>
-      <div class="fact"><b style="color:var(--red)">${n(['zero', 'zeroNo'])}</b><span>ما اتعملش</span></div></div>`;
-    if (n(['zeroNo'])) h += `<div class="note red">${n(['zeroNo'])} ${n(['zeroNo']) === 1 ? 'مهمة ما اتعملتش خالص وما اتكتبش سببها' : 'مهام ما اتعملتش خالص وما اتكتبش سببها'}. تقدر تكتب السبب من «تعديل»، أو تبعت كده.</div>`;
-    else if (noReason) h += `<div class="note amber">${noReason} ${noReason === 1 ? 'مهمة أقل من المطلوب من غير سبب' : 'مهام أقل من المطلوب من غير سبب'}.</div>`;
-    if (miss) h += `<div class="note amber">${miss} ${miss === 1 ? 'مهمة ما اتسجلتش' : 'مهام ما اتسجلتش'} — هتتبعت صفر مع التقرير.</div>`;
+      <div class="fact"><b style="color:var(--red)">${n(['zero', 'zeroNo', 'auto', 'miss'])}</b><span>ما اتعملش</span></div></div>`;
+    if (n(['zeroNo'])) h += `<div class="note red">${cnt(n(['zeroNo']), 'ما اتعملتش خالص وما اتكتبش سببها', 'ما اتعملتش خالص وما اتكتبش سببها')}. تقدر تكتب السبب من «تعديل»، أو تبعت كده.</div>`;
+    else if (noReason) h += `<div class="note amber">${cnt(noReason, 'أقل من المطلوب من غير سبب')}.</div>`;
+    if (miss) h += `<div class="note amber">${cnt(miss, 'ما اتسجلتش')} — هتتبعت صفر مع التقرير.</div>`;
+    const au = n(['auto']);
+    if (au) h += `<div class="note">${cnt(au, 'ما اتسجلتش واتبعتت صفر')}. لو اتعملت حاجة فيها سجّلها من «تعديل» وابعت تاني.</div>`;
     if (last) h += `<div class="note blue">اتبعت قبل كده الساعة ${esc(last.at.slice(11))} من ${esc(last.by)}${last.no > 1 ? ' (إرسال رقم ' + last.no + ')' : ''}. لو بعته تاني هيحل محله، والمعتمد آخر إرسال.</div>`;
     h += '<div style="height:8px"></div>';
     groupBy(st, s => s[0].project + ' · ' + productName(s[0].product) + (s[0].wo ? ' · ' + s[0].wo : '')).forEach((ss, k) => {
@@ -2254,7 +2258,7 @@ function openReview(dept, ro) {
       try {
         const r = await api('report', { dept });
         if (!r.ok) { sb.disabled = false; sb.textContent = 'إرسال التقرير'; return toast(r.error); }
-        list.forEach(x => { if (x.editable && x.done === null) { x.done = 0; x.reason = ''; x.by = S.user.name; } });
+        list.forEach(x => { if (x.editable && x.done === null) { x.done = 0; x.reason = ''; x.by = S.user.name; x.auto = true; } });
         (S.data.reports || []).forEach(x => { if (x.date === S.data.today && x.dept === dept) x.latest = false; });
         (S.data.reports = S.data.reports || []).push({ date: S.data.today, dept, by: S.user.name, at: r.sentAt, no: r.no || 1, latest: true });
         P.close(); drawWork();
@@ -2795,14 +2799,14 @@ const Demo = (() => {
     const own = tasks.filter(t => t.dept === dept && t.date === days[0] && canEdit(u, t.dept) && !(u.role === 'مشرف' && t.outsourced));
     if (!own.length) return { ok: false, error: 'مفيش مهام النهارده للقسم ده' };
     const miss = own.filter(t => t.done === null);
-    miss.forEach(t => { t.done = 0; t.reason = ''; t.by = u.name; });
-    const c = { total: own.length, full: 0, zero: 0, noReason: 0 };
-    own.forEach(t => { if (t.done >= t.required) c.full++; else { if (t.done === 0) c.zero++; if (!t.reason) c.noReason++; } });
+    miss.forEach(t => { t.done = 0; t.reason = ''; t.by = u.name; t.auto = true; });
+    const c = { total: own.length, full: 0, zero: 0, noReason: 0, auto: 0 };
+    own.forEach(t => { if (t.done >= t.required) c.full++; else { if (t.done === 0) c.zero++; if (t.auto) c.auto++; else if (!t.reason) c.noReason++; } });
     const prev = reports.filter(r => r.date === days[0] && r.dept === dept);
     prev.forEach(r => { r.latest = false; });
     const at = stamp();
-    reports.push(Object.assign({ date: days[0], dept, by: u.name, at, no: prev.length + 1, latest: true, autoZero: miss.length }, c));
-    return { ok: true, sentAt: at, no: prev.length + 1, counts: c, autoZero: miss.length };
+    reports.push(Object.assign({ date: days[0], dept, by: u.name, at, no: prev.length + 1, latest: true, autoZero: c.auto }, c));
+    return { ok: true, sentAt: at, no: prev.length + 1, counts: c, autoZero: c.auto };
   }
   function v11Alerts(u) {
     const out = [];
@@ -3116,7 +3120,7 @@ const Demo = (() => {
         const drawings = {}; list.forEach(t => { if (DWG[t.productCode]) drawings[t.productCode] = DWG[t.productCode]; });
         return wait({ ok: true, today: days[0], tomorrow: days[1], todayInPlan: true, days, tasks: list, images: {}, drawings, reasons: ['خامة ناقصة', 'ماكينة عطلانة', 'نقص فنيين', 'مستني مرحلة قبلها'], reports });
       }
-      case 'save': { const t = tasks.find(x => x.code === b.code); const reason = t && b.qty >= t.required ? '' : (b.reason || ''); if (t) { t.done = b.qty; t.reason = reason; t.by = u.name; } return wait({ ok: true, qty: b.qty, reason, by: u.name }); }
+      case 'save': { const t = tasks.find(x => x.code === b.code); const reason = t && b.qty >= t.required ? '' : (b.reason || ''); if (t) { t.done = b.qty; t.reason = reason; t.by = u.name; t.auto = false; } return wait({ ok: true, qty: b.qty, reason, by: u.name }); }
       case 'report': return wait(demoReport(u, b.dept));
       case 'changePin': if ((pins[u.name] || '1111') !== b.old) return wait({ ok: false, error: 'الرقم الحالي غلط' }); if (b.old === b.pin) return wait({ ok: false, error: 'اختار رقم غير الحالي' }); pins[u.name] = b.pin; LS.set('demoPins', JSON.stringify(pins)); return wait({ ok: true, token: 'demo', user: pub(u) });
       case 'stages': return wait(pub(u).stages ? demoStages(u, b.wo) : { ok: false, error: 'الشاشة دي لمدير العمليات ومديري الإنتاج' });
