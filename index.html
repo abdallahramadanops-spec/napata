@@ -252,6 +252,23 @@ textarea.txt{min-height:80px;resize:vertical}
 .nav.n6 button{font-size:13px}
 .icbtn{display:flex;align-items:center;justify-content:center;gap:8px}
 .icbtn svg{width:24px;height:24px;flex:none}
+/* v1.1.0 */
+.viewer.page{background:var(--bg)}
+.pbody{flex:1;overflow:auto;padding:12px 12px calc(20px + env(safe-area-inset-bottom));width:100%;max-width:720px;margin:0 auto}
+.note.red{background:var(--redBg);color:var(--red)}
+.rv{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.rv:last-child{border-bottom:0}
+.rv .grow{flex:1;min-width:0}.rv .grow b{display:block;font-size:15px;margin-bottom:4px}
+.rv .tag{white-space:normal}
+.rvn{text-align:center;min-width:64px}.rvn b{display:block;font-size:20px}.rvn small{color:var(--muted);font-size:13px}
+.rvn .btn{min-height:36px;padding:0 6px;font-size:14px;width:auto}
+.srow{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.srow .grow{flex:1;min-width:0}.srow .grow b{display:block;font-size:15px}.srow small{display:block;color:var(--muted);font-size:13px}
+.srow.focus{background:var(--amberBg);border-radius:10px;padding-inline:8px}
+.sstd{text-align:center;min-width:76px}.sstd b{display:block;font-size:20px;color:var(--blue)}
+.sstd .btn{min-height:36px;padding:0 6px;font-size:14px;width:auto}
+.sedit{background:var(--bg);border-radius:12px;padding:10px;margin:6px 0 10px}
+.mebtn{background:transparent;border:0;color:inherit;font:inherit;font-size:13px;padding:4px 6px;min-height:32px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -281,7 +298,7 @@ const S = {
 
 /* ---------------- الاتصال ---------------- */
 // v1.0.3: أوامر التسجيل — بتتقفل في وضع «كأنك هو» (عرض بس)
-const WRITE_ACTIONS = new Set(['save', 'finish', 'report', 'extSend', 'extReturn', 'extNote', 'extConfirm', 'extUrge', 'extCorrect', 'mrSend', 'mrDecide', 'alertRead', 'purPhoto', 'purMark', 'purReply']);
+const WRITE_ACTIONS = new Set(['save', 'finish', 'report', 'extSend', 'extReturn', 'extNote', 'extConfirm', 'extUrge', 'extCorrect', 'mrSend', 'mrDecide', 'alertRead', 'purPhoto', 'purMark', 'purReply', 'changePin', 'stageProp', 'stageDecide']);
 // أوامر بيانات الشاشات: لو العرض اتغير (دخول/خروج من «كأنك هو») قبل ما الرد يوصل، الرد القديم بيتجاهل
 const VIEW_ACTIONS = new Set(['me', 'schedule', 'orders', 'ext', 'mrInit', 'mrList', 'alerts', 'pur', 'badges']);
 async function api(action, body) {
@@ -354,7 +371,7 @@ async function bioVerify(name) {
 }
 
 /* ---------------- شاشات الدخول ---------------- */
-function render(html) { $('#app').innerHTML = (DEMO ? `<div class="demo">نسخة تجربة v1.0 — بيانات على شكل الشيت، ومفيش حاجة بتتسجل فيه${new Date().getDay() === 5 ? '. النهارده الجمعة (إجازة)، فالتجربة بتعتبر السبت هو «النهارده»' : ''}</div>` : '') + html; }
+function render(html) { $('#app').innerHTML = (DEMO ? `<div class="demo">نسخة تجربة v1.1 — بيانات على شكل الشيت، ومفيش حاجة بتتسجل فيه${new Date().getDay() === 5 ? '. النهارده الجمعة (إجازة)، فالتجربة بتعتبر السبت هو «النهارده»' : ''}</div>` : '') + html; }
 
 async function start() {
   if (S.name && S.token) return lockScreen();
@@ -534,7 +551,7 @@ function navTabs(who) {
 
 function shell() {
   const tabs = navTabs();
-  render(`<div class="top">${S.viewAs ? `<div class="vas"><span>بتشوف التطبيق كأنك <b>${esc(S.user.name)}</b> — عرض بس</span><button id="vasBack">رجوع</button></div>` : ''}<div class="row"><span class="brand">NAPATA</span><span style="display:flex;gap:8px;align-items:center"><button class="hdral" id="hdrAl" hidden></button><small>${esc(S.user.name)}</small></span></div>
+  render(`<div class="top">${S.viewAs ? `<div class="vas"><span>بتشوف التطبيق كأنك <b>${esc(S.user.name)}</b> — عرض بس</span><button id="vasBack">رجوع</button></div>` : ''}<div class="row"><span class="brand">NAPATA</span><span style="display:flex;gap:8px;align-items:center"><button class="hdral" id="hdrAl" hidden></button>${S.viewAs ? `<small>${esc(S.user.name)}</small>` : `<button class="mebtn" id="hdrMe">${esc(S.user.name)}</button>`}</span></div>
     <div class="row"><small id="hdrDate"></small><small id="hdrCount"></small></div></div>
     <div class="main" id="main"><div class="spin"></div></div>
     <div id="send"></div>
@@ -542,6 +559,7 @@ function shell() {
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => openTab(b.dataset.tab));
   $('#hdrAl').onclick = () => openTab('alerts');
   if (S.viewAs) $('#vasBack').onclick = exitViewAs;
+  const hm = $('#hdrMe'); if (hm) hm.onclick = openMe;
   paintNav();
   const d = new Date();
   $('#hdrDate').textContent = d.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -652,6 +670,13 @@ function sendBar() {
   const el = $('#send');
   const t = deptTasks(S.data.today).filter(mineToday);
   if (S.day !== 'today' || !t.length || S.path.length) { el.innerHTML = ''; return; }
+  if (V11()) {
+    // v1.1.0: «مراجعة التقرير» قبل الإرسال — الصفر مقبول، واللي ما اتسجلش بيتبعت صفر، والإرسال تاني مسموح
+    const last = lastReport(S.dept), miss = t.filter(x => x.done === null).length;
+    el.innerHTML = `<div class="sendbar"><button class="btn ${last ? 'green' : ''}" id="sendBtn">${last ? 'التقرير اتبعت ' + esc(last.at.slice(11)) + ' — راجع وابعت تاني' : 'مراجعة التقرير وإرساله' + (miss ? ' (' + miss + ' مش متسجلة)' : '')}</button></div>`;
+    $('#sendBtn').onclick = () => openReview(S.dept);
+    return;
+  }
   const sent = (S.data.reports || []).find(r => r.date === S.data.today && r.dept === S.dept);
   el.innerHTML = `<div class="sendbar"><button class="btn ${sent ? 'green' : ''}" id="sendBtn">${sent ? 'التقرير اتبعت ' + esc(sent.at.slice(11)) + ' — ابعت تاني' : 'إرسال تقرير اليوم'}</button></div>`;
   $('#sendBtn').onclick = async () => {
@@ -733,11 +758,13 @@ async function saveBack() {
   const pending = list.filter(t => S.draft[t.code] && S.draft[t.code].qty !== '' && S.draft[t.code].qty != null);
   for (const t of pending) {
     const d = S.draft[t.code];
-    if (Number(d.qty) < t.required && !d.reason) {
+    if (Number(d.qty) < t.required && !d.reason && !(V11() && d.askedR)) {
       const card = $('#c_' + cid(t.code));
       const rs = card.querySelector('[data-rs]');
       if (!rs.innerHTML) { rs.innerHTML = reasonsHtml(t.code, ''); bindReasons(card); }
       card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      // v1.1.0: السبب اختياري — الضغطة التانية على «حفظ والرجوع» بتحفظ من غير سبب
+      if (V11()) { pending.forEach(x => { const dx = S.draft[x.code]; if (Number(dx.qty) < x.required && !dx.reason) dx.askedR = true; }); return toast('اختار السبب — أو دوس «حفظ والرجوع» تاني لو مفيش سبب'); }
       return toast('اختار السبب للمهمة دي الأول');
     }
   }
@@ -745,6 +772,7 @@ async function saveBack() {
   for (const t of pending) { if (await commit(t.code, true)) saved++; else return drawWork(); }
   const left = list.filter(t => t.done === null).length;
   S.path = []; drawWork(); window.scrollTo(0, 0);
+  if (S.reviewAfter && V11()) { const dp = S.reviewAfter; S.reviewAfter = null; openReview(dp); }
   toast(saved ? `اتحفظ ${saved} ${saved === 1 ? 'مهمة' : 'مهام'}${left ? ' — فاضل ' + left + ' مش متسجلة' : ''}` : (left ? `فاضل ${left} مش متسجلة` : 'كله متسجل'), !left);
 }
 
@@ -776,7 +804,7 @@ function taskCard(t, title, sub) {
     } else {
       h += `<p class="csub" style="margin:0 0 6px">اللي خلص النهارده</p>
         <div class="qty"><input inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" data-q="${esc(t.code)}" value="${esc(qty)}" placeholder="0"><button class="btn" data-ok="${esc(t.code)}">تم</button></div>
-        <button class="btn sec" style="margin-top:8px" data-all="${esc(t.code)}">خلص المطلوب كله (${t.required})</button>
+        <button class="btn sec" style="margin-top:8px" data-all="${esc(t.code)}">خلص المطلوب كله (${t.required})</button>${V11() ? `<button class="btn ghost" data-zero="${esc(t.code)}">ما اتعملش (0)</button>` : ''}
         <div data-rs="${esc(t.code)}">${qty !== '' && Number(qty) < t.required ? reasonsHtml(t.code, reason) : ''}</div>`;
     }
   } else if (t.date === S.data.today && t.done !== null) {
@@ -801,6 +829,7 @@ function bindTasks() {
       const max = Math.max(0, t.total - t.prior);
       if (inp.value !== '' && Number(inp.value) > max) { inp.value = String(max); toast('مينفعش أكتر من المتبقي (' + max + ')'); }
       const d = S.draft[t.code] = S.draft[t.code] || {};
+      if (d.qty !== inp.value) d.askedR = false;
       d.qty = inp.value;
       const card = $('#c_' + cid(t.code));
       card.querySelector('[data-after]').textContent = Math.max(0, max - Number(inp.value || 0));
@@ -813,6 +842,7 @@ function bindTasks() {
   });
   document.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => { const i = document.querySelector(`[data-q="${b.dataset.ok}"]`); if (i) i.blur(); commit(b.dataset.ok); });
   document.querySelectorAll('[data-all]').forEach(b => b.onclick = () => { const t = taskBy(b.dataset.all); S.draft[t.code] = { qty: String(Math.min(t.required, t.total - t.prior)) }; commit(t.code); });
+  document.querySelectorAll('[data-zero]').forEach(b => b.onclick = () => { const t = taskBy(b.dataset.zero); const d = S.draft[t.code] = S.draft[t.code] || {}; if (d.qty !== '0') d.askedR = false; d.qty = '0'; const i = document.querySelector(`[data-q="${t.code}"]`); if (i) i.value = '0'; commit(t.code); });
   document.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { const t = taskBy(b.dataset.edit); S.draft[t.code] = { qty: String(t.done), reason: t.reason }; drawWork(); });
   document.querySelectorAll('.card').forEach(bindReasons);
 }
@@ -831,9 +861,10 @@ async function commit(code, silent) {
   const d = S.draft[code] || {};
   if (d.qty === '' || d.qty == null) return toast('اكتب اللي خلص');
   const qty = Number(d.qty);
-  if (qty < t.required && !d.reason) {
+  if (qty < t.required && !d.reason && !(V11() && d.askedR)) {
     const card = $('#c_' + cid(code)); const rs = card.querySelector('[data-rs]');
     if (!rs.innerHTML) { rs.innerHTML = reasonsHtml(code, ''); bindReasons(card); }
+    if (V11()) { d.askedR = true; S.draft[code] = d; return toast('اختار السبب — أو دوس تاني لو مفيش سبب'); }
     return toast('اختار السبب');
   }
   try {
@@ -841,7 +872,7 @@ async function commit(code, silent) {
     if (!r.ok) { toast(r.error); return false; }
     t.done = r.qty; t.reason = r.reason; t.by = r.by;
     delete S.draft[code];
-    if (!silent) { drawWork(); toast('اتحفظ', true); }
+    if (!silent) { drawWork(); toast('اتحفظ', true); if (S.reviewAfter && V11() && !S.path.length) { const dp = S.reviewAfter; S.reviewAfter = null; openReview(dp); } }
     return true;
   } catch (e) { toast('محفظش — مفيش اتصال، جرّب تاني'); return false; }
 }
@@ -896,7 +927,7 @@ function drawOrders() {
         <p class="csub">منتج نهائي: <b>${p.finished || 0}</b> من ${p.qty}</p>
         ${p.due ? `<p class="csub">التسليم المخطط: <b>${esc(fmtDate(p.due))}</b></p>` : ''}
         <p class="csub">الإنجاز <b>${p.progress}%</b></p><div class="bar"><i style="width:${p.progress}%"></i></div></div></div>
-        ${p.drawing ? `<div class="btnrow">${dwgBtn(p.code, p.name, true)}</div>` : ''}
+        ${p.drawing || (V11() && S.user.stages) ? `<div class="btnrow">${p.drawing ? dwgBtn(p.code, p.name, true) : ''}${V11() && S.user.stages ? `<button class="btn sec" style="width:100%" data-stg="${esc(p.wo)}">المراحل والأوقات</button>` : ''}</div>` : ''}
         ${S.user.canFinish ? finishBox(p) : ''}</div>`;
     });
   }
@@ -904,6 +935,7 @@ function drawOrders() {
   document.querySelectorAll('[data-o]').forEach(c => c.onclick = () => { S.openOrder = Number(c.dataset.o) + 1; drawOrders(); window.scrollTo(0, 0); });
   bindX('data-xo', XO, drawOrders);
   const b = $('#oback'); if (b) b.onclick = () => { S.openOrder = null; drawOrders(); };
+  document.querySelectorAll('[data-stg]').forEach(btn => btn.onclick = () => openStages(btn.dataset.stg));
   document.querySelectorAll('[data-fin]').forEach(btn => btn.onclick = () => { S.finOpen = btn.dataset.fin; drawOrders(); });
   document.querySelectorAll('[data-fincancel]').forEach(btn => btn.onclick = () => { S.finOpen = null; drawOrders(); });
   document.querySelectorAll('[data-fingo]').forEach(btn => btn.onclick = () => finishGo(btn.dataset.fingo));
@@ -1011,6 +1043,8 @@ function drawAlerts() {
 function goAlert(a) {
   if (!a) return;
   if (a.dismiss) api('alertRead', { id: a.id, text: a.text }).then(() => loadBadges()).catch(() => {});
+  if (a.tab === 'work') { S.dept = a.ref || S.dept; S.day = 'today'; S.path = []; openTab('work'); const go = () => { if (S.data) openReview(a.ref, true); else setTimeout(go, 300); }; go(); return; }
+  if (a.tab === 'stages') { if (a.ref) openStages(a.ref, a.filter); return; }
   if (a.tab === 'ext') { S.extFocus = a.ref || null; S.extFilter = a.filter || 'all'; openTab('ext'); return; }
   if (a.tab === 'pur') { S.purFocus = a.ref || null; S.purSec = /^po:/.test(a.ref || '') ? 'pos' : 'prs'; S.purShowDone = null; openTab('pur'); return; }
   if (a.tab === 'mr') {
@@ -2148,6 +2182,202 @@ function zoom(id) {
   });
 }
 
+/* ================= v1.1.0 ================= */
+// الميزات الجديدة بتظهر بس لما السكربت الجديد (v1.1.0) يتركّب — السيرفر بيبعت v مع بيانات المستخدم
+function V11() { return !!(S.user && S.user.v && String(S.user.v) >= '1.1'); }
+
+// صفحة كاملة فوق الشاشة (زرار الرجوع في الموبايل بيقفلها)
+function openPage(title, sub, html) {
+  const el = document.createElement('div'); el.className = 'viewer page';
+  el.innerHTML = `<div class="vbar"><button class="vback" data-pclose>→ رجوع</button><div class="vt"><b>${esc(title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</div></div><div class="pbody"></div>`;
+  const close = pushLayer(() => el.remove());
+  el.querySelector('[data-pclose]').onclick = close;
+  document.body.appendChild(el);
+  const P = { el, close, body: el.querySelector('.pbody'), set(h) { P.body.innerHTML = h; } };
+  P.set(html || '<div class="spin"></div>');
+  return P;
+}
+
+/* ---------- مراجعة التقرير قبل الإرسال ---------- */
+function taskState(t) {
+  const d = t.done;
+  if (d === null) return { k: 'miss', cls: 'gray', txt: 'ما اتسجلش — هيتبعت صفر' };
+  if (d >= t.required) return { k: 'full', cls: 'green', txt: 'تمام' };
+  if (d === 0 && !t.reason) return { k: 'zeroNo', cls: 'red', txt: 'ما اتعملش خالص وما اتكتبش السبب' };
+  if (!t.reason) return { k: 'lessNo', cls: 'amber', txt: 'أقل من المطلوب من غير سبب' };
+  return { k: d === 0 ? 'zero' : 'less', cls: 'gray', txt: (d === 0 ? 'ما اتعملش — ' : 'أقل — ') + t.reason };
+}
+function lastReport(dept) {
+  const l = (S.data.reports || []).filter(r => r.date === S.data.today && r.dept === dept);
+  return l.length ? l[l.length - 1] : null;
+}
+function openReview(dept, ro) {
+  dept = dept || S.dept;
+  const P = openPage('مراجعة تقرير ' + dept.replace('قسم ', 'قسم '), dayLabel(S.data.today));
+  const draw = () => {
+    const all = S.data.tasks.filter(t => t.dept === dept && t.date === S.data.today);
+    const t = ro ? [] : all.filter(mineToday);
+    const list = t.length ? t : all;
+    const st = list.map(x => [x, taskState(x)]);
+    const n = k => st.filter(s => k.indexOf(s[1].k) >= 0).length;
+    const last = lastReport(dept);
+    const noReason = n(['zeroNo', 'lessNo']), miss = n(['miss']);
+    let h = `<div class="facts" style="grid-template-columns:1fr 1fr 1fr">
+      <div class="fact"><b style="color:var(--green)">${n(['full'])}</b><span>مكتمل</span></div>
+      <div class="fact"><b>${n(['less', 'lessNo'])}</b><span>أقل من المطلوب</span></div>
+      <div class="fact"><b style="color:var(--red)">${n(['zero', 'zeroNo'])}</b><span>ما اتعملش</span></div></div>`;
+    if (n(['zeroNo'])) h += `<div class="note red">${n(['zeroNo'])} ${n(['zeroNo']) === 1 ? 'مهمة ما اتعملتش خالص وما اتكتبش سببها' : 'مهام ما اتعملتش خالص وما اتكتبش سببها'}. تقدر تكتب السبب من «تعديل»، أو تبعت كده.</div>`;
+    else if (noReason) h += `<div class="note amber">${noReason} ${noReason === 1 ? 'مهمة أقل من المطلوب من غير سبب' : 'مهام أقل من المطلوب من غير سبب'}.</div>`;
+    if (miss) h += `<div class="note amber">${miss} ${miss === 1 ? 'مهمة ما اتسجلتش' : 'مهام ما اتسجلتش'} — هتتبعت صفر مع التقرير.</div>`;
+    if (last) h += `<div class="note blue">اتبعت قبل كده الساعة ${esc(last.at.slice(11))} من ${esc(last.by)}${last.no > 1 ? ' (إرسال رقم ' + last.no + ')' : ''}. لو بعته تاني هيحل محله، والمعتمد آخر إرسال.</div>`;
+    h += '<div style="height:8px"></div>';
+    groupBy(st, s => s[0].project + ' · ' + productName(s[0].product) + (s[0].wo ? ' · ' + s[0].wo : '')).forEach((ss, k) => {
+      h += `<div class="card"><p class="ctitle" style="font-size:15px">${esc(k)}</p>${ss.map(([x, s]) => `<div class="rv ${s.cls}"><div class="grow"><b>${esc(x.part)} · ${esc(x.stage)}</b><span class="tag ${s.cls}">${esc(s.txt)}</span></div>
+        <div class="rvn"><b>${x.done === null ? '—' : x.done}</b><small>من ${x.required}</small>${!ro && x.editable && s.k !== 'full' ? `<button class="btn ghost" data-rvedit="${esc(x.code)}">تعديل</button>` : ''}</div></div>`).join('')}</div>`;
+    });
+    const can = t.length > 0;
+    h += can ? `<button class="btn ${last ? 'green' : ''}" id="rvSend" style="margin:8px 0 6px">${last ? 'إرسال التقرير تاني' : 'إرسال التقرير'}</button><p class="csub" style="text-align:center;margin:0 0 30px">تقدر تعدّل وتبعت تاني لحد آخر النهارده</p>`
+      : `<p class="csub" style="text-align:center;margin:8px 0 30px">${last ? 'ده الوضع الحالي للتسجيل في القسم. الإرسال من مشرف القسم أو مدير الإنتاج.' : 'لسه متبعتش تقرير للقسم ده النهارده'}</p>`;
+    P.set(h);
+    P.body.querySelectorAll('[data-rvedit]').forEach(b => b.onclick = () => {
+      const x = taskBy(b.dataset.rvedit);
+      P.close();
+      S.tab = 'work'; S.dept = dept; S.day = 'today'; S.path = ['p', x.project];
+      if (x.done !== null) S.draft[x.code] = { qty: String(x.done), reason: x.reason, askedR: false };
+      S.reviewAfter = dept;
+      paintNav(); drawWork();
+      setTimeout(() => { const c = $('#c_' + cid(x.code)); if (c) { c.classList.add('focus'); c.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }, 80);
+    });
+    const sb = P.body.querySelector('#rvSend');
+    if (sb) sb.onclick = async () => {
+      sb.disabled = true; sb.textContent = 'بيتبعت...';
+      try {
+        const r = await api('report', { dept });
+        if (!r.ok) { sb.disabled = false; sb.textContent = 'إرسال التقرير'; return toast(r.error); }
+        list.forEach(x => { if (x.editable && x.done === null) { x.done = 0; x.reason = ''; x.by = S.user.name; } });
+        (S.data.reports || []).forEach(x => { if (x.date === S.data.today && x.dept === dept) x.latest = false; });
+        (S.data.reports = S.data.reports || []).push({ date: S.data.today, dept, by: S.user.name, at: r.sentAt, no: r.no || 1, latest: true });
+        P.close(); drawWork();
+        toast(r.no > 1 ? 'التقرير اتبعت تاني — ده المعتمد' : 'التقرير اتبعت', true);
+      } catch (e) { sb.disabled = false; sb.textContent = 'إرسال التقرير'; toast('متبعتش — مفيش اتصال، جرّب تاني'); }
+    };
+  };
+  draw();
+  return P;
+}
+
+/* ---------- إعداداتي: البصمة والرقم السري ---------- */
+async function openMe() {
+  const name = S.name;
+  const P = openPage('إعداداتي', name);
+  const draw = async () => {
+    const has = !!LS.get('cred.' + name);
+    const av = await bioAvailable();
+    let h = `<div class="card"><p class="ctitle" style="font-size:17px">البصمة على الموبايل ده</p>
+      <p class="csub">${has ? 'البصمة متسجلة — بتفتح التطبيق ببصمتك.' : (av ? 'مفيش بصمة متسجلة. تقدر تضيفها وتفتح بيها بدل الرقم.' : 'الموبايل ده مفيهوش بصمة أو مش مفعّلة فيه.')}</p>
+      ${has ? '<button class="btn sec" id="bioDel" style="margin-top:10px">إزالة البصمة من الموبايل ده</button>' : (av ? '<button class="btn" id="bioAdd" style="margin-top:10px">إضافة بصمة</button>' : '')}
+      <p class="csub" style="margin-top:8px">البصمة بتتحفظ على الموبايل ده بس. على أي موبايل تاني بتسجلها من هناك.</p></div>`;
+    if (V11()) h += `<div class="card"><p class="ctitle" style="font-size:17px">تغيير الرقم السري</p>
+      <p class="field">الرقم الحالي</p><input class="txt" id="pOld" inputmode="numeric" maxlength="4" type="password" autocomplete="current-password">
+      <p class="field">الرقم الجديد (4 أرقام)</p><input class="txt" id="pNew" inputmode="numeric" maxlength="4" type="password" autocomplete="new-password">
+      <p class="field">اكتب الرقم الجديد تاني</p><input class="txt" id="pNew2" inputmode="numeric" maxlength="4" type="password" autocomplete="new-password">
+      <button class="btn" id="pGo" style="margin-top:12px">تغيير الرقم</button><div class="err" id="pErr"></div>
+      <p class="csub" style="margin-top:8px">بعد التغيير أي موبايل تاني فاتح عليه هيطلب الرقم الجديد.</p></div>`;
+    else h += `<div class="card ro"><p class="ctitle" style="font-size:17px">تغيير الرقم السري</p><p class="csub">هيشتغل من التطبيق بعد تحديث النظام. لحد كده كلّم م. عبدالله.</p></div>`;
+    h += `<button class="btn sec" id="lockNow" style="margin-bottom:30px">قفل التطبيق دلوقتي</button>`;
+    P.set(h);
+    const q = s => P.body.querySelector(s);
+    if (q('#bioAdd')) q('#bioAdd').onclick = async () => { try { await bioRegister(name); toast('البصمة اتسجلت', true); draw(); } catch (e) { toast('البصمة متسجلتش'); } };
+    if (q('#bioDel')) q('#bioDel').onclick = () => { LS.set('cred.' + name, null); toast('البصمة اتشالت من الموبايل ده', true); draw(); };
+    P.body.querySelectorAll('input[inputmode=numeric]').forEach(i => i.oninput = () => { i.value = i.value.replace(/\D/g, '').slice(0, 4); });
+    if (q('#pGo')) q('#pGo').onclick = async () => {
+      const o = q('#pOld').value, a = q('#pNew').value, b = q('#pNew2').value, er = q('#pErr');
+      er.textContent = '';
+      if (!/^\d{4}$/.test(o) || !/^\d{4}$/.test(a)) return er.textContent = 'كل رقم 4 أرقام';
+      if (a !== b) return er.textContent = 'الرقمين الجداد مش زي بعض';
+      q('#pGo').disabled = true;
+      try {
+        const r = await api('changePin', { old: o, pin: a });
+        q('#pGo').disabled = false;
+        if (!r.ok) return er.textContent = r.error;
+        S.token = r.token; LS.set('token', r.token);
+        if (r.user) { S.user = r.user; LS.set('user.' + name, JSON.stringify(r.user)); }
+        toast('الرقم اتغيّر', true); P.close();
+      } catch (e) { q('#pGo').disabled = false; er.textContent = 'مفيش اتصال، جرّب تاني'; }
+    };
+    q('#lockNow').onclick = () => { P.close(); lockScreen(); };
+  };
+  draw();
+}
+
+/* ---------- المراحل والأوقات القياسية ---------- */
+function minText(m) { m = Math.round(m * 10) / 10; if (m < 60) return m + ' د'; const h = Math.floor(m / 60), r = Math.round(m - h * 60); return h + ' س' + (r ? ' ' + r + ' د' : ''); }
+async function openStages(wo, focus) {
+  const P = openPage('المراحل والأوقات', 'أمر الشغل ' + wo);
+  let D = null, edit = null;
+  const load = async () => {
+    try { const r = await api('stages', { wo }); if (!r.ok) throw new Error(r.error); D = r; draw(); }
+    catch (e) { P.set(`<p class="empty">مقدرتش أجيب المراحل<br>${esc(e.message)}</p>`); }
+  };
+  const row = (item, st) => {
+    const key = item + '|' + st.op;
+    const crew = st.ext ? '<span class="tag amber">خارجي</span>' : `<small>${st.techs} فني${st.helpers ? ' + ' + st.helpers + ' مساعد' : ''}${st.machine ? ' · ' + esc(st.machine) : ''}</small>`;
+    let h = `<div class="srow ${focus === key ? 'focus' : ''}" data-sk="${esc(key)}"><div class="grow"><b>${st.order}. ${esc(st.name)}</b><small>${esc(st.dept.replace('قسم ', ''))} · ${esc(st.op)}</small>${crew}
+      ${st.total ? `<small>اتعمل ${st.done} من ${st.total}</small>` : ''}</div>
+      <div class="sstd">${st.ext ? '<b>—</b>' : `<b>${st.std || '—'}</b><small>د/قطعة</small>`}${st.editable && !st.ext && !(edit === key) ? `<button class="btn ghost" data-se="${esc(key)}">تعديل</button>` : ''}</div></div>`;
+    if (st.pending) h += `<div class="note amber" style="margin:0 0 8px">مقترح ${st.pending.std} د/قطعة من ${esc(st.pending.by)}${st.pending.note ? ' — ' + esc(st.pending.note) : ''}${D.canApprove ? `<div class="btnrow"><button class="btn green" data-sok="${esc(st.pending.id)}">اعتماد</button><button class="btn sec" data-sno="${esc(st.pending.id)}">رفض</button></div>` : '<br>مستني اعتماد م. عبدالله'}</div>`;
+    if (edit === key) h += `<div class="sedit"><p class="field">الوقت الجديد (دقيقة للقطعة)</p><div class="qty"><input id="seV" inputmode="decimal" value="${st.std || ''}"><button class="btn" data-sgo="${esc(key)}">${D.canApprove ? 'حفظ' : 'ابعت للاعتماد'}</button></div>
+      <p class="field">ملاحظة (اختياري)</p><input class="txt" id="seN" placeholder="مثلاً: اتقاس على 10 قطع"><button class="btn ghost" data-sx="1">إلغاء</button>
+      <p class="csub">${D.canApprove ? 'التعديل بتاعك بيتسجل على طول.' : 'الوقت بيتغير بعد اعتماد م. عبدالله.'} ووكيل التخطيط بياخد الوقت المعتمد في الخطة الجاية.</p></div>`;
+    return h;
+  };
+  const draw = () => {
+    const d = D;
+    let h = `<p class="ctitle">${esc(d.product)}</p><p class="csub">${esc(d.project)}${d.status ? ' · ' + esc(d.status) : ''} · ${esc(d.code)}</p>
+      <div class="card" style="margin-top:10px"><div class="rowb"><span>الوقت القياسي للمنتج الواحد</span><b>${minText(d.perUnit)}</b></div>
+      ${Object.keys(d.byDept).map(k => `<div class="mini"><span>${esc(k.replace('قسم ', ''))}</span><b>${minText(d.byDept[k])}</b></div>`).join('')}
+      <p class="csub">مجموع (وقت المرحلة × تكرار الجزء) للشغل الداخلي، بدقايق فني لكل قطعة.</p></div>`;
+    if (d.pending) h += `<div class="note amber">${d.pending} ${d.pending === 1 ? 'وقت مقترح مستني' : 'أوقات مقترحة مستنية'} اعتماد</div>`;
+    d.parts.forEach(p => {
+      h += `<div class="card"><div class="thead">${p.image ? `<img class="pthumb" data-img="${esc(p.image)}" alt="">` : ''}<div><p class="ctitle" style="font-size:16px">${esc(p.name)}</p><p class="csub">${esc(p.code)} · ${p.rep} في المنتج · ${p.total} قطعة</p></div></div>
+        ${p.stages.length ? p.stages.map(st => row(p.code, st)).join('') : '<p class="csub">مفيش مراحل للجزء ده في المسار</p>'}</div>`;
+    });
+    if (d.moulds.length) {
+      h += '<h2 style="margin-top:14px">القوالب</h2>';
+      d.moulds.forEach(m => { h += `<div class="card"><p class="ctitle" style="font-size:16px">${esc(m.code)}</p>${m.stages.map(st => row(m.code, st)).join('')}</div>`; });
+    }
+    h += '<p class="csub" style="text-align:center;margin:10px 0 30px">الأوقات من «مسار الأجزاء والقوالب». أي وقت بيتعتمد بيتكتب هناك.</p>';
+    P.set(h);
+    loadThumbs();
+    const B = P.body;
+    B.querySelectorAll('[data-se]').forEach(b => b.onclick = () => { edit = b.dataset.se; draw(); const i = B.querySelector('#seV'); if (i) i.focus(); });
+    B.querySelectorAll('[data-sx]').forEach(b => b.onclick = () => { edit = null; draw(); });
+    B.querySelectorAll('[data-sgo]').forEach(b => b.onclick = async () => {
+      const [part, op] = b.dataset.sgo.split('|');
+      const v = Number((B.querySelector('#seV').value || '').replace(',', '.'));
+      if (!(v > 0)) return toast('اكتب الوقت بالدقايق');
+      b.disabled = true;
+      try {
+        const r = await api('stageProp', { wo, part, op, std: v, note: B.querySelector('#seN').value });
+        if (!r.ok) { b.disabled = false; return toast(r.error); }
+        edit = null; toast(r.applied ? 'الوقت اتغيّر' : 'الاقتراح اتبعت لم. عبدالله', true); load();
+      } catch (e) { b.disabled = false; toast('مفيش اتصال، جرّب تاني'); }
+    });
+    const decide = ok => b => b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const r = await api('stageDecide', { id: ok ? b.dataset.sok : b.dataset.sno, ok });
+        if (!r.ok) { b.disabled = false; return toast(r.error); }
+        toast(ok ? 'اتعتمد — هيدخل في الخطة الجاية' : 'اترفض', true); load(); loadBadges();
+      } catch (e) { b.disabled = false; toast('مفيش اتصال، جرّب تاني'); }
+    };
+    B.querySelectorAll('[data-sok]').forEach(decide(true));
+    B.querySelectorAll('[data-sno]').forEach(decide(false));
+    if (focus) { const f = B.querySelector('.srow.focus'); if (f) setTimeout(() => f.scrollIntoView({ block: 'center' }), 50); focus = null; }
+  };
+  load();
+}
+
 /* ---------------- طبقات فوق الشاشة (زرار الرجوع في الموبايل بيقفلها) ---------------- */
 const LAYERS = [];
 let skipPop = 0;
@@ -2517,7 +2747,7 @@ const Demo = (() => {
   const pub = u => { const all = u.depts.indexOf('كل الأقسام') >= 0; const ops = u.role === 'مدير عمليات', pm = u.role === 'مدير إنتاج', buy = u.role === 'مسؤول مشتريات';
     return { name: u.name, role: u.role, ordersOnly: buy, canFinish: ops, depts: all ? ALL : u.depts, allDepts: ALL, editAll: all, viewAll: all || !!u.viewAll,
       ext: ops || pm || buy, extSend: ops || pm, extReturn: ops || buy, extConfirm: ops || pm, extRecord: ops || pm,
-      mr: ops || pm || buy, mrSend: ops || pm, mrApprove: ops, alerts: ops || pm || buy, pur: ops || buy }; };
+      mr: ops || pm || buy, mrSend: ops || pm, mrApprove: ops, alerts: ops || pm || buy, pur: ops || buy, stages: ops || pm, stageApprove: ops, v: '1.1.0' }; };
   const canEdit = (u, dp) => u.depts.indexOf('كل الأقسام') >= 0 || u.depts.indexOf(dp) >= 0;
   // من «أوامر الشغل» و«المشروعات»: الكمية الأصلية / كمية التخطيط / موعد الانتهاء المتوقع (عمود L)
   const orders = [
@@ -2537,6 +2767,59 @@ const Demo = (() => {
   const DWG = {}; orders.forEach(o => o.products.forEach(p => { if (p.drawing) DWG[p.code] = p.drawing; }));
   const reports = [];
   const wait = v => new Promise(r => setTimeout(() => r(v), 250));
+  // ===== v1.1.0: التقارير والأوقات القياسية في نسخة التجربة =====
+  const STD = {}, props = [];
+  const stdOf = (pc, op) => { const k = pc + '|' + op; if (STD[k] == null) { let h = 0; for (const c of k) h = (h * 31 + c.charCodeAt(0)) % 997; STD[k] = 3 + (h % 28); } return STD[k]; };
+  const deptCode = { 'قسم النجارة': 'NJ', 'قسم الحدادة': 'HD', 'قسم الدهانات': 'DH', 'قسم GRC': 'GRC', 'قسم GRP': 'GRP' };
+  function demoStages(u, wo) {
+    const rs = rows.filter(r => r[4] === wo);
+    if (!rs.length) return { ok: false, error: 'مفيش مراحل لأمر الشغل ده في نسخة التجربة' };
+    const p = pub(u), parts = new Map();
+    rs.forEach(r => {
+      const [dept, , , , , product, , part, pc, rep, total, stage, op, machine, techs, helpers, prior0] = r;
+      if (!parts.has(pc)) parts.set(pc, { code: pc, name: part, rep, total, mould: '', image: DEMO_PART_IMG[pc] ? 'demo-img:' + pc : '', stages: [], product });
+      const P = parts.get(pc);
+      if (P.stages.some(s => s.op === op)) return;
+      const pend = props.find(x => x.status === 'مقترح' && x.part === pc && x.op === op);
+      P.stages.push({ order: P.stages.length + 1, op, name: stage, deptCode: deptCode[dept], dept, type: 'يدوي', machine, std: stdOf(pc, op), techs, helpers,
+        done: Math.min(total, prior0), total, editable: p.stageApprove || (p.stages && canEdit(u, dept)), ext: false,
+        pending: pend ? { id: pend.id, std: pend.std, by: pend.by, note: pend.note } : null });
+    });
+    let per = 0; const byDept = {}; let pending = 0;
+    parts.forEach(P => P.stages.forEach(s => { const m = s.std * P.rep; per += m; byDept[s.dept] = (byDept[s.dept] || 0) + m; if (s.pending) pending++; }));
+    const first = rs[0];
+    return { ok: true, wo, product: first[5].replace(/^[A-Z]{2,}\d+\s*/, ''), code: first[5].split(' ')[0], project: first[2], status: 'جارٍ',
+      parts: [...parts.values()], moulds: [], perUnit: Math.round(per * 10) / 10, byDept, pending, canApprove: !!p.stageApprove };
+  }
+  function demoReport(u, dept) {
+    const own = tasks.filter(t => t.dept === dept && t.date === days[0] && canEdit(u, t.dept) && !(u.role === 'مشرف' && t.outsourced));
+    if (!own.length) return { ok: false, error: 'مفيش مهام النهارده للقسم ده' };
+    const miss = own.filter(t => t.done === null);
+    miss.forEach(t => { t.done = 0; t.reason = ''; t.by = u.name; });
+    const c = { total: own.length, full: 0, zero: 0, noReason: 0 };
+    own.forEach(t => { if (t.done >= t.required) c.full++; else { if (t.done === 0) c.zero++; if (!t.reason) c.noReason++; } });
+    const prev = reports.filter(r => r.date === days[0] && r.dept === dept);
+    prev.forEach(r => { r.latest = false; });
+    const at = stamp();
+    reports.push(Object.assign({ date: days[0], dept, by: u.name, at, no: prev.length + 1, latest: true, autoZero: miss.length }, c));
+    return { ok: true, sentAt: at, no: prev.length + 1, counts: c, autoZero: miss.length };
+  }
+  function v11Alerts(u) {
+    const out = [];
+    if (u.role === 'مدير عمليات') {
+      reports.filter(r => r.date === days[0] && r.latest && r.by !== u.name).forEach(r => {
+        const id = 'rep|' + r.date + '|' + r.dept + '|' + r.no;
+        if (readIds.has(u.name + id)) return;
+        const sub = [r.full + ' من ' + r.total + ' مكتمل']; if (r.zero) sub.push(r.zero + ' ما اتعملش'); if (r.noReason) sub.push(r.noReason + ' من غير سبب'); if (r.autoZero) sub.push(r.autoZero + ' ما اتسجلش واتبعت صفر');
+        out.push({ id, type: 'report_sent', level: r.noReason ? 'amber' : 'blue', tab: 'work', ref: r.dept, dismiss: true, text: 'تقرير ' + r.dept + ' اتبعت — ' + r.by + ' الساعة ' + r.at.slice(11) + (r.no > 1 ? ' (إرسال رقم ' + r.no + ')' : ''), sub: sub.join(' · ') });
+      });
+      props.filter(x => x.status === 'مقترح').forEach(x => out.push({ id: 'stgp|' + x.id, type: 'stage_prop', level: 'blue', tab: 'stages', ref: x.wo, filter: x.part + '|' + x.op,
+        text: 'وقت مقترح مستني اعتمادك: ' + x.name + ' — ' + x.std + ' د/قطعة (كان ' + x.cur + ')', sub: x.by + ' · ' + x.dept + ' · ' + x.part + (x.note ? ' · ' + x.note : '') }));
+    }
+    props.filter(x => x.by === u.name && (x.status === 'معتمد' || x.status === 'مرفوض') && !x.direct && !readIds.has(u.name + 'stgd|' + x.id)).forEach(x =>
+      out.push({ id: 'stgd|' + x.id, type: 'stage_decided', level: 'blue', tab: 'stages', ref: x.wo, dismiss: true, text: (x.status === 'معتمد' ? 'اتعتمد: ' : 'اترفض: ') + x.name + ' — ' + x.std + ' د/قطعة', sub: x.part }));
+    return out;
+  }
 
   // ===== التشغيل الخارجي: نفس صفوف تاب «التشغيل الخارجي – متابعة» الحقيقية (2026-12-04) =====
   // [كود البند، كود العملية، المورد، الكمية، إرسال مخطط، عودة موعودة، رقم أمر الشغل]
@@ -2804,6 +3087,7 @@ const Demo = (() => {
       });
     }
     if (p.pur) purData().alerts.forEach(a => { if (u.role === 'مسؤول مشتريات' || a.type === 'pur_missing') add(a); });
+    v11Alerts(u).forEach(add);
     const rank = { red: 0, amber: 1, blue: 2 };
     return out.sort((a, b) => rank[a.level] - rank[b.level]);
   };
@@ -2832,8 +3116,26 @@ const Demo = (() => {
         const drawings = {}; list.forEach(t => { if (DWG[t.productCode]) drawings[t.productCode] = DWG[t.productCode]; });
         return wait({ ok: true, today: days[0], tomorrow: days[1], todayInPlan: true, days, tasks: list, images: {}, drawings, reasons: ['خامة ناقصة', 'ماكينة عطلانة', 'نقص فنيين', 'مستني مرحلة قبلها'], reports });
       }
-      case 'save': return wait({ ok: true, qty: b.qty, reason: b.reason || '', by: u.name });
-      case 'report': { const at = stamp(); reports.push({ date: days[0], dept: b.dept, by: u.name, at }); return wait({ ok: true, sentAt: at }); }
+      case 'save': { const t = tasks.find(x => x.code === b.code); const reason = t && b.qty >= t.required ? '' : (b.reason || ''); if (t) { t.done = b.qty; t.reason = reason; t.by = u.name; } return wait({ ok: true, qty: b.qty, reason, by: u.name }); }
+      case 'report': return wait(demoReport(u, b.dept));
+      case 'changePin': if ((pins[u.name] || '1111') !== b.old) return wait({ ok: false, error: 'الرقم الحالي غلط' }); if (b.old === b.pin) return wait({ ok: false, error: 'اختار رقم غير الحالي' }); pins[u.name] = b.pin; LS.set('demoPins', JSON.stringify(pins)); return wait({ ok: true, token: 'demo', user: pub(u) });
+      case 'stages': return wait(pub(u).stages ? demoStages(u, b.wo) : { ok: false, error: 'الشاشة دي لمدير العمليات ومديري الإنتاج' });
+      case 'stageProp': {
+        const p = pub(u); if (!p.stages) return wait({ ok: false, error: 'تعديل الأوقات لمدير العمليات ومديري الإنتاج' });
+        const r = rows.find(x => x[8] === b.part && x[12] === b.op); if (!r) return wait({ ok: false, error: 'المرحلة دي مش موجودة في المسار' });
+        if (!p.stageApprove && !canEdit(u, r[0])) return wait({ ok: false, error: 'القسم ده مش ضمن أقسامك' });
+        const std = Math.round(Number(b.std) * 10) / 10, cur = stdOf(b.part, b.op); if (!(std > 0)) return wait({ ok: false, error: 'اكتب وقت صح' }); if (std === cur) return wait({ ok: false, error: 'ده نفس الوقت الحالي' });
+        props.forEach(x => { if (x.status === 'مقترح' && x.part === b.part && x.op === b.op) x.status = 'اتلغى'; });
+        const id = 'T-' + (props.length + 1), direct = !!p.stageApprove;
+        props.push({ id, wo: r[4], part: b.part, op: b.op, name: r[11], dept: r[0], cur, std, by: u.name, note: b.note || '', status: direct ? 'معتمد' : 'مقترح', direct });
+        if (direct) STD[b.part + '|' + b.op] = std;
+        return wait({ ok: true, id, applied: direct, std, old: cur });
+      }
+      case 'stageDecide': {
+        if (u.role !== 'مدير عمليات') return wait({ ok: false, error: 'الاعتماد لمدير العمليات بس' });
+        const x = props.find(y => y.id === b.id); if (!x || x.status !== 'مقترح') return wait({ ok: false, error: 'الاقتراح ده اتقرر قبل كده' });
+        x.status = b.ok ? 'معتمد' : 'مرفوض'; if (b.ok) STD[x.part + '|' + x.op] = x.std; return wait({ ok: true, id: x.id, status: x.status });
+      }
       case 'orders': return wait({ ok: true, orders });
       case 'image': {
         if (/^(demo-ph|up):/.test(b.id || '')) {
@@ -2867,7 +3169,7 @@ const Demo = (() => {
           alerts: alertsFor(x).map(a => Object.assign({}, a, { id: 'team|' + x.name + '|' + a.id, who: x.name, dismiss: false })) })) : null;
         return wait(Object.assign({ ok: true, today: days[0], alerts: alertsFor(u) }, team ? { emergency: emergency(), team } : {}));
       }
-      case 'alertRead': if (!/^reply\|/.test(b.id)) return wait({ ok: false, error: 'التنبيه ده بيختفي لوحده لما يتحل' }); readIds.add(u.name + b.id); return wait({ ok: true });
+      case 'alertRead': if (!/^(reply|rep|stgd)\|/.test(b.id)) return wait({ ok: false, error: 'التنبيه ده بيختفي لوحده لما يتحل' }); readIds.add(u.name + b.id); return wait({ ok: true });
       case 'ext': return wait(pub(u).ext ? { ok: true, today: days[0], items: extView(u) } : { ok: false, error: 'الشاشة دي مش ضمن صلاحياتك' });
       case 'extSend': case 'extReturn': case 'extNote': case 'extConfirm': case 'extUrge': case 'extCorrect': {
         const x = extFind(b.key); if (!x) return wait({ ok: false, error: 'البند مش موجود' });
