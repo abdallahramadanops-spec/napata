@@ -291,7 +291,7 @@ const ICON_OK = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" str
 
 const S = {
   name: LS.get('name'), token: LS.get('token'), user: null,
-  tab: 'work', dept: LS.get('dept'), day: 'today', view: LS.get('view') || 'project',
+  tab: 'work', dept: LS.get('dept'), day: 'today', view: LS.get('view') || 'project', extView: LS.get('extView') || 'project', extGrp: new Set(),
   path: [], data: null, orders: null, openOrder: null, draft: {}, imgs: {}, imgP: {}, pdfs: new Map(),
   gen: 0, viewAs: null
 };
@@ -1193,8 +1193,25 @@ function drawExt() {
   const list = S.ext.items.filter(pass).sort((a, b) => extRank(a) - extRank(b) || (a.planSend || '').localeCompare(b.planSend || ''));
   if (!S.ext.items.length) h += `<p class="empty">مفيش بنود تشغيل خارجي${isPmRole() ? ' لأقسامك' : ''}</p>`;
   else if (!list.length) h += '<p class="empty">مفيش بنود في الاختيار ده</p>';
-  h += list.map(extCard).join('');
+  if (S.extFocus || !list.length) h += list.map(extCard).join('');
+  else {
+    // v1.1.4: «بالمشروع» و«بالمرحلة» — كل مجموعة كارت بيفتح ويقفل
+    const v = S.extView === 'stage' ? 'stage' : 'project';
+    h += `<div class="seg"><button data-xv="project" class="${v === 'project' ? 'on' : ''}">بالمشروع</button><button data-xv="stage" class="${v === 'stage' ? 'on' : ''}">بالمرحلة</button></div>`;
+    const keyOf = v === 'project' ? (x => x.project || x.so || x.wo || 'من غير مشروع') : (x => x.stage || x.opName || x.op);
+    groupBy(list, keyOf).forEach((items, k) => {
+      const gk = v + '|' + k, open = S.extGrp.has(gk);
+      const late = items.filter(x => x.late || x.overdue).length, done = items.filter(x => x.state === 'done').length;
+      const out = items.reduce((a, x) => a + xq(x).atVendor, 0);
+      const sub = v === 'project' ? [...new Set(items.map(x => x.stage || x.opName))].join('، ') : [...new Set(items.map(x => x.project || x.wo))].join('، ');
+      h += `<div class="card tap" data-xg="${esc(gk)}"><div class="rowb"><div><p class="ctitle">${esc(k)}</p><p class="csub">${esc(sub)}</p></div><div style="text-align:end">${late ? `<span class="tag red">متأخر ${late}</span> ` : ''}<span class="tag ${done === items.length ? 'green' : ''}">${done}/${items.length}</span></div></div>
+        <p class="csub" style="margin-top:8px">${items.length} ${items.length >= 3 && items.length <= 10 ? 'بنود' : 'بند'}${out ? ' · عند المورد ' + out + ' قطعة' : ''} · <b>${open ? '▲ إخفاء' : '▼ عرض'}</b></p></div>`;
+      if (open) h += `<div style="margin:-4px 0 14px;padding-inline-start:10px;border-inline-start:3px solid var(--line)">${items.map(extCard).join('')}</div>`;
+    });
+  }
   $('#main').innerHTML = h;
+  document.querySelectorAll('[data-xv]').forEach(b => b.onclick = () => { S.extView = b.dataset.xv; LS.set('extView', S.extView); drawExt(); });
+  document.querySelectorAll('[data-xg]').forEach(c => c.onclick = () => { const k = c.dataset.xg; if (S.extGrp.has(k)) S.extGrp.delete(k); else S.extGrp.add(k); drawExt(); });
   const done = extCount('done'), all = S.ext.items.length;
   $('#hdrCount').textContent = all ? `${done} خلص من ${all}` : '';
   bindExt();
