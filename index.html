@@ -3118,7 +3118,7 @@ const Demo = (() => {
         const all = u.depts.indexOf('كل الأقسام') >= 0;
         const list = tasks.filter(t => (all || u.viewAll || canEdit(u, t.dept))).map(t => Object.assign(t, { editable: canEdit(u, t.dept) && t.date === days[0] && !(u.role === 'مشرف' && t.outsourced) }));
         const drawings = {}; list.forEach(t => { if (DWG[t.productCode]) drawings[t.productCode] = DWG[t.productCode]; });
-        return wait({ ok: true, today: days[0], tomorrow: days[1], todayInPlan: true, days, tasks: list, images: {}, drawings, reasons: ['خامة ناقصة', 'ماكينة عطلانة', 'نقص فنيين', 'مستني مرحلة قبلها'], reports });
+        return wait({ ok: true, today: days[0], tomorrow: days[1], todayInPlan: true, days, tasks: list, images: {}, drawings, reasons: ['خامة ناقصة', 'ماكينة عطلانة', 'نقص فنيين', 'مستني مرحلة قبلها'], reports: reports.map(r => Object.assign({}, r)) });
       }
       case 'save': { const t = tasks.find(x => x.code === b.code); const reason = t && b.qty >= t.required ? '' : (b.reason || ''); if (t) { t.done = b.qty; t.reason = reason; t.by = u.name; t.auto = false; } return wait({ ok: true, qty: b.qty, reason, by: u.name }); }
       case 'report': return wait(demoReport(u, b.dept));
