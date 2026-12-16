@@ -1006,7 +1006,7 @@ function emergencyCard(list) {
 }
 function alertHtml(a, key) {
   return `<div class="al ${a.level}" data-ai="${key}" role="button"><b>${esc(a.text)}</b>${a.sub ? `<span>${esc(a.sub)}</span>` : ''}
-    ${a.dismiss ? `<button class="btn sec" data-ard="${key}">تمام، قريته</button>` : ''}</div>`;
+    ${a.dismiss ? `<button class="btn sec" data-ard="${key}">${a.type === 'qc_check' ? 'تمام، شفتها' : 'تمام، قريته'}</button>` : ''}</div>`;
 }
 function drawAlerts() {
   if (S.tab !== 'alerts' || !S.al) return;
@@ -1062,7 +1062,8 @@ const ROLE_ACTS = [
   ['extReturn', 'تشغيل خارجي: «رجع» وتصحيح الراجع'],
   ['mrSend', 'يبعت طلب خامات مساعدة'],
   ['mrApprove', 'يعتمد طلبات الخامات المساعدة'],
-  ['pur', 'المشتريات: «صوّر» وطلبات/أوامر الشراء']
+  ['pur', 'المشتريات: «صوّر» وطلبات/أوامر الشراء'],
+  ['readOnly', 'بيجيله تنبيه يفحص القطع اللي خلصت من قسم ورايحة القسم اللي بعده، أو المرحلة اللي خلصت بالكامل']
 ];
 async function drawRoles() {
   $('#hdrCount').textContent = '';
@@ -1076,7 +1077,7 @@ async function drawRoles() {
     <h2>مين شايف إيه في التطبيق</h2><p class="csub" style="margin:-4px 0 10px">من تاب «المستخدمين» في ملف البيانات. أي تغيير هناك بيظهر هنا وعند المستخدم لوحده.<br>دوس على أي حد تشوف التطبيق بشاشاته وبياناته كأنك هو (عرض بس).</p>`;
   S.team.forEach(u => {
     const tabs = navTabs(u).map(t => t[1] === 'الأوردرات' ? 'الأوردرات الحالية' : t[1]);
-    const work = u.ordersOnly ? '' : (u.editAll ? 'كل الأقسام (تسجيل وتعديل)' : `يسجّل في: ${u.depts.map(d => d.replace('قسم ', '')).join('، ') || '—'}` + (u.viewAll ? ' · وباقي الأقسام عرض بس' : ''));
+    const work = u.ordersOnly ? '' : u.readOnly ? 'كل الأقسام عرض بس (من غير تسجيل)' : (u.editAll ? 'كل الأقسام (تسجيل وتعديل)' : `يسجّل في: ${u.depts.map(d => d.replace('قسم ', '')).join('، ') || '—'}` + (u.viewAll ? ' · وباقي الأقسام عرض بس' : ''));
     const acts = ROLE_ACTS.filter(a => u[a[0]]).map(a => a[1]);
     const self = u.name === S.user.name;
     h += `<div class="card ${self ? '' : 'vcard'}" ${self ? '' : `data-vas="${esc(u.name)}"`}><div class="rowb"><p class="ctitle" style="font-size:17px">${esc(u.name)}</p><span class="tag gray">${esc(u.role)}</span></div>
@@ -2684,7 +2685,8 @@ const Demo = (() => {
     { name: 'أ. رامي', role: 'مشرف', depts: ['قسم النجارة', 'قسم الحدادة'] },
     { name: 'أ. جمال', role: 'مشرف', depts: ['قسم الدهانات'] },
     { name: 'أ. عبد الغفار', role: 'مشرف', depts: ['قسم GRC', 'قسم GRP'] },
-    { name: 'أ. شريف', role: 'مسؤول مشتريات', depts: [] }
+    { name: 'أ. شريف', role: 'مسؤول مشتريات', depts: [] },
+    { name: 'ممثل الجودة', role: 'مسؤول جودة', depts: ['كل الأقسام'] }
   ];
   const ALL = ['قسم النجارة', 'قسم الحدادة', 'قسم الدهانات', 'قسم GRC', 'قسم GRP'];
   // نفس شكل «جدول الأسبوع» الحقيقي (صفوف يوم السبت 2026-12-05)، والأيام اللي بعده بتتحسب بتقدّم المنفذ سابقاً
@@ -2748,11 +2750,11 @@ const Demo = (() => {
   }));
   const pins = JSON.parse(LS.get('demoPins') || '{}');
   let me = null;
-  const pub = u => { const all = u.depts.indexOf('كل الأقسام') >= 0; const ops = u.role === 'مدير عمليات', pm = u.role === 'مدير إنتاج', buy = u.role === 'مسؤول مشتريات';
-    return { name: u.name, role: u.role, ordersOnly: buy, canFinish: ops, depts: all ? ALL : u.depts, allDepts: ALL, editAll: all, viewAll: all || !!u.viewAll,
+  const pub = u => { const qc = u.role === 'مسؤول جودة'; const all = !qc && u.depts.indexOf('كل الأقسام') >= 0; const ops = u.role === 'مدير عمليات', pm = u.role === 'مدير إنتاج', buy = u.role === 'مسؤول مشتريات';
+    return { name: u.name, role: u.role, ordersOnly: buy, canFinish: ops, depts: (all || qc) ? ALL : u.depts, allDepts: ALL, editAll: all, viewAll: all || qc || !!u.viewAll, readOnly: qc,
       ext: ops || pm || buy, extSend: ops || pm, extReturn: ops || buy, extConfirm: ops || pm, extRecord: ops || pm,
-      mr: ops || pm || buy, mrSend: ops || pm, mrApprove: ops, alerts: ops || pm || buy, pur: ops || buy, stages: ops || pm, stageApprove: ops, v: '1.1.0' }; };
-  const canEdit = (u, dp) => u.depts.indexOf('كل الأقسام') >= 0 || u.depts.indexOf(dp) >= 0;
+      mr: ops || pm || buy, mrSend: ops || pm, mrApprove: ops, alerts: ops || pm || buy || qc, pur: ops || buy, stages: ops || pm || qc, stageApprove: ops, v: '1.1.1' }; };
+  const canEdit = (u, dp) => u.role !== 'مسؤول جودة' && u.depts.indexOf('كل الأقسام') >= 0 || u.depts.indexOf(dp) >= 0;
   // من «أوامر الشغل» و«المشروعات»: الكمية الأصلية / كمية التخطيط / موعد الانتهاء المتوقع (عمود L)
   const orders = [
     { so: 'SO-N-26-00052', project: 'الجازي', client: 'ALECON', status: 'شغال', due: '2027-01-11', products: [
@@ -2810,6 +2812,20 @@ const Demo = (() => {
   }
   function v11Alerts(u) {
     const out = [];
+    if (u.role === 'مسؤول جودة') {
+      // v1.1.1: أي كمية اتسجلت النهارده في آخر مرحلة لجزء في قسم والمرحلة اللي بعدها في قسم تاني (أو مفيش بعدها)
+      tasks.filter(t => t.date === days[0] && t.done > 0).forEach(t => {
+        const st = []; rows.filter(r => r[4] === t.wo && r[8] === t.partCode).forEach(r => { if (!st.some(x => x.op === r[12])) st.push({ op: r[12], name: r[11], dept: r[0] }); });
+        const i = st.findIndex(x => x.op === t.op); if (i < 0) return;
+        const nx = st[i + 1] || null;
+        if (nx && nx.dept === t.dept) return;
+        const id = 'qc|' + days[0] + '|' + t.wo + '|' + t.partCode + '|' + t.op + '|' + t.done;
+        if (readIds.has(u.name + id)) return;
+        out.push({ id, type: 'qc_check', level: nx ? 'blue' : 'amber', tab: 'stages', ref: t.wo, filter: t.partCode + '|' + t.op, dismiss: true,
+          text: 'افحص: ' + t.done + ' قطعة ' + t.part + ' خلصت من ' + t.dept + ' و' + (nx ? 'رايحة ' + nx.dept + ' (' + nx.name + ')' : 'خلصت آخر مرحلة'),
+          sub: [t.stage, t.product.replace(/^[A-Z]{2,}\d+\s*/, '') + ' · ' + t.wo, t.project].join(' · ') });
+      });
+    }
     if (u.role === 'مدير عمليات') {
       reports.filter(r => r.date === days[0] && r.latest && r.by !== u.name).forEach(r => {
         const id = 'rep|' + r.date + '|' + r.dept + '|' + r.no;
@@ -3105,6 +3121,7 @@ const Demo = (() => {
       if (!u) return wait({ ok: false, error: 'المستخدم ده مش موجود أو موقوف' });
       if (b.action === 'me') return wait({ ok: true, user: pub(u) });
     }
+    if (u && u.role === 'مسؤول جودة' && WRITE_ACTIONS.has(b.action) && b.action !== 'alertRead' && b.action !== 'changePin') return wait({ ok: false, viewOnly: true, error: 'حساب الجودة للعرض بس' });
     switch (b.action) {
       case 'names': return wait({ ok: true, names: users.map(x => x.name) });
       case 'login':
@@ -3169,11 +3186,11 @@ const Demo = (() => {
       }
       case 'alerts': {
         // v0.8: مدير العمليات بيشوف تنبيهات كل واحد في الفريق (عرض بس)
-        const team = u.role === 'مدير عمليات' ? users.filter(x => x.role === 'مدير إنتاج' || x.role === 'مسؤول مشتريات').map(x => ({ name: x.name, role: x.role,
+        const team = u.role === 'مدير عمليات' ? users.filter(x => x.role === 'مدير إنتاج' || x.role === 'مسؤول مشتريات' || x.role === 'مسؤول جودة').map(x => ({ name: x.name, role: x.role,
           alerts: alertsFor(x).map(a => Object.assign({}, a, { id: 'team|' + x.name + '|' + a.id, who: x.name, dismiss: false })) })) : null;
         return wait(Object.assign({ ok: true, today: days[0], alerts: alertsFor(u) }, team ? { emergency: emergency(), team } : {}));
       }
-      case 'alertRead': if (!/^(reply|rep|stgd)\|/.test(b.id)) return wait({ ok: false, error: 'التنبيه ده بيختفي لوحده لما يتحل' }); readIds.add(u.name + b.id); return wait({ ok: true });
+      case 'alertRead': if (!/^(reply|rep|stgd|qc)\|/.test(b.id)) return wait({ ok: false, error: 'التنبيه ده بيختفي لوحده لما يتحل' }); readIds.add(u.name + b.id); return wait({ ok: true });
       case 'ext': return wait(pub(u).ext ? { ok: true, today: days[0], items: extView(u) } : { ok: false, error: 'الشاشة دي مش ضمن صلاحياتك' });
       case 'extSend': case 'extReturn': case 'extNote': case 'extConfirm': case 'extUrge': case 'extCorrect': {
         const x = extFind(b.key); if (!x) return wait({ ok: false, error: 'البند مش موجود' });
