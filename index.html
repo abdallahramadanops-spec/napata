@@ -298,7 +298,7 @@ const S = {
 
 /* ---------------- الاتصال ---------------- */
 // v1.0.3: أوامر التسجيل — بتتقفل في وضع «كأنك هو» (عرض بس)
-const WRITE_ACTIONS = new Set(['save', 'finish', 'report', 'extSend', 'extReturn', 'extNote', 'extConfirm', 'extUrge', 'extCorrect', 'mrSend', 'mrDecide', 'alertRead', 'purPhoto', 'purMark', 'purReply', 'changePin', 'stageProp', 'stageDecide']);
+const WRITE_ACTIONS = new Set(['save', 'finish', 'report', 'extSend', 'extReturn', 'extNote', 'extConfirm', 'extUrge', 'extCorrect', 'mrSend', 'mrDecide', 'alertRead', 'purPhoto', 'purMark', 'purReply', 'changePin', 'stageProp', 'stageDecide', 'alertCancel', 'alertRestore', 'alertSwitch', 'extDone']);
 // أوامر بيانات الشاشات: لو العرض اتغير (دخول/خروج من «كأنك هو») قبل ما الرد يوصل، الرد القديم بيتجاهل
 const VIEW_ACTIONS = new Set(['me', 'schedule', 'orders', 'ext', 'mrInit', 'mrList', 'alerts', 'pur', 'badges']);
 async function api(action, body) {
@@ -588,14 +588,23 @@ function paintBadges() {
   const h = $('#hdrAl'); if (h) { const n = (S.user && S.user.alerts && b.alerts) || 0; h.hidden = !n || S.tab === 'alerts'; h.textContent = (n > 99 ? '99+' : n) + ' تنبيه'; }
 }
 
+// v1.1.5: آخر نسخة من الشغل بتتعرض على طول وهي بتتحدّث (أول فتحة كانت بتستنى السيرفر)
+function schedKey() { return S.viewAs || !S.user ? '' : 'sched.' + S.user.name; }
 async function loadWork(pre) {
   const from = isoDate(new Date()), to = isoDate(addDays(new Date(), 9));
+  const k = schedKey();
+  if (!S.data && k) {
+    try { const c = JSON.parse(LS.get(k) || 'null'); if (c && c.today === from) { S.data = c; S.dataStale = true; if (S.tab === 'work') drawWork(); } } catch (e) {}
+  }
   try {
     const r = await api('schedule', { from, to });
     if (!r.ok) throw new Error(r.error);
-    S.data = r;
-    drawWork();
-  } catch (e) { if (pre || S.tab !== 'work') return; $('#main').innerHTML = `<p class="empty">مقدرتش أجيب الشغل<br>${esc(e.message)}</p><button class="btn" onclick="loadWork()">جرّب تاني</button>`; }
+    const wasStale = S.dataStale;
+    S.data = r; S.dataStale = false;
+    if (k) { try { const j = JSON.stringify(r); if (j.length < 1500000) LS.set(k, j); } catch (e) {} }
+    if (S.tab === 'work' && (!wasStale || idle('work'))) drawWork();
+    else if (S.tab === 'work') { const n = $('#staleNote'); if (n) n.remove(); }
+  } catch (e) { if (S.dataStale) { const n = $('#staleNote'); if (n) n.textContent = 'مفيش اتصال — ده آخر شغل اتحمّل'; return; } if (pre || S.tab !== 'work') return; $('#main').innerHTML = `<p class="empty">مقدرتش أجيب الشغل<br>${esc(e.message)}</p><button class="btn" onclick="loadWork()">جرّب تاني</button>`; }
 }
 
 function deptTasks(day) {
@@ -637,7 +646,7 @@ function drawWork() {
       body = drillView(tasks);
     }
   }
-  $('#main').innerHTML = top + body;
+  $('#main').innerHTML = (S.dataStale ? '<p class="csub" id="staleNote" style="text-align:center;margin:0 0 6px">بيحدّث الشغل…</p>' : '') + top + body;
   headerCount();
   sendBar();
 
@@ -682,6 +691,7 @@ function sendBar() {
   $('#sendBtn').onclick = async () => {
     const miss = t.filter(x => x.done === null).length;
     if (miss) return toast(`فاضل ${miss} ${miss >= 3 && miss <= 10 ? 'مهام' : 'مهمة'} مش متسجلة`);
+    if (S.dataStale) return toast('استنى ثانية، الشغل بيتحدّث');
     const r = await api('report', { dept: S.dept });
     if (!r.ok) return toast(r.error);
     (S.data.reports = S.data.reports || []).push({ date: S.data.today, dept: S.dept, by: S.user.name, at: r.sentAt });
@@ -867,6 +877,7 @@ async function commit(code, silent) {
     if (V11()) { d.askedR = true; S.draft[code] = d; return toast('اختار السبب — أو دوس تاني لو مفيش سبب'); }
     return toast('اختار السبب');
   }
+  if (S.dataStale) return toast('استنى ثانية، الشغل بيتحدّث');
   try {
     const r = await api('save', { code, qty, reason: qty < t.required ? d.reason : '' });
     if (!r.ok) { toast(r.error); return false; }
@@ -1004,9 +1015,23 @@ function emergencyCard(list) {
   if (!list || !list.length) return '';
   return `<div class="card"><p class="ctitle" style="font-size:16px">الطلبات الطارئة الشهر ده (خامات مساعدة)</p>${list.map(x => `<div class="mini"><span>${esc(x.name)}</span><b style="color:${x.count ? 'var(--red)' : 'var(--muted)'}">${x.count}</b></div>`).join('')}</div>`;
 }
+function isOpsUser() { return S.user && S.user.role === 'مدير عمليات' && !S.viewAs; }
 function alertHtml(a, key) {
+  const cx = isOpsUser() && a.ck;
+  const armed = S.alArm === key;
   return `<div class="al ${a.level}" data-ai="${key}" role="button"><b>${esc(a.text)}</b>${a.sub ? `<span>${esc(a.sub)}</span>` : ''}
-    ${a.dismiss ? `<button class="btn sec" data-ard="${key}">${a.type === 'qc_check' ? 'تمام، شفتها' : 'تمام، قريته'}</button>` : ''}</div>`;
+    ${a.dismiss || cx ? `<div class="btnrow" style="margin-top:6px">${a.dismiss ? `<button class="btn sec" data-ard="${key}">${a.type === 'qc_check' ? 'تمام، شفتها' : 'تمام، قريته'}</button>` : ''}${cx ? `<button class="btn ${armed ? 'red' : 'ghost'}" data-acx="${key}">${armed ? 'أيوه، الغيه' : 'إلغاء التنبيه'}</button>` : ''}</div>` : ''}
+    ${armed ? `<span>هيختفي من عند ${a.who ? esc(a.who) : 'الكل'} ومن الإشعار اليومي، وتقدر ترجّعه من «التنبيهات الملغية» تحت.</span>` : ''}</div>`;
+}
+const SW_NAMES = { ext: 'تنبيهات التشغيل الخارجي', aux: 'تنبيهات ميعاد الخامات المساعدة' };
+function switchesCard(sw) {
+  if (!sw || !isOpsUser()) return '';
+  return `<div class="card"><p class="ctitle" style="font-size:16px">تشغيل وإيقاف التنبيهات</p>${Object.keys(SW_NAMES).map(k => `<div class="mini" style="align-items:center"><span>${SW_NAMES[k]}: <b style="color:${sw[k] ? 'var(--green)' : 'var(--red)'}">${sw[k] ? 'شغالة' : 'موقفة'}</b></span><button class="btn ${sw[k] ? 'ghost' : 'sec'}" style="width:auto;min-height:36px" data-asw="${k}|${sw[k] ? 0 : 1}">${sw[k] ? 'وقّفها' : 'شغّلها'}</button></div>`).join('')}
+    <p class="csub" style="margin-top:6px">وهي موقفة مبتظهرش لحد في التطبيق ولا في الإشعار اليومي. البنود نفسها بتفضل ظاهرة في شاشاتها.</p></div>`;
+}
+function cancelledCard(list) {
+  if (!list || !list.length || !isOpsUser()) return '';
+  return `<h2 style="margin-top:18px">التنبيهات الملغية (${list.length})</h2>${list.map((c, i) => `<div class="card"><div class="rowb"><div><p class="ctitle" style="font-size:15px">${esc(c.text || c.ck)}</p><p class="csub">اتلغى ${esc(shortDate(c.date))}</p></div><button class="btn sec" style="width:auto;min-height:36px" data-arst="${i}">رجّعه</button></div></div>`).join('')}`;
 }
 function drawAlerts() {
   if (S.tab !== 'alerts' || !S.al) return;
@@ -1016,6 +1041,7 @@ function drawAlerts() {
   list.forEach((a, i) => { byKey['o' + i] = a; });
   if (S.alView === 'roles') return drawRoles();
   let h = S.user.role === 'مدير عمليات' ? '<button class="btn sec" id="rolesGo" style="margin-bottom:12px">مين شايف إيه في التطبيق</button>' : '';
+  h += switchesCard(S.al.switches);
   h += `<h2>${team.length ? 'تنبيهاتك' : 'التنبيهات'}${list.length ? ' (' + list.length + ')' : ''}</h2>`;
   if (!list.length) h += '<div class="note blue" style="margin:0 0 10px">مفيش تنبيهات دلوقتي — كله ماشي</div>';
   h += list.map((a, i) => alertHtml(a, 'o' + i)).join('');
@@ -1023,17 +1049,35 @@ function drawAlerts() {
   // v0.8: مدير العمليات بيشوف تنبيهات كل واحد في الفريق (عرض بس)
   if (team.length) {
     const total = team.reduce((n, t) => n + t.alerts.length, 0);
-    h += `<h2 style="margin-top:18px">تنبيهات الفريق (${total})</h2><p class="csub" style="margin:-4px 0 8px">نفس التنبيهات اللي بتظهر لكل واحد — عرض بس، وبتختفي لما صاحبها يعملها.</p>`;
+    h += `<h2 style="margin-top:18px">تنبيهات الفريق (${total})</h2><p class="csub" style="margin:-4px 0 8px">نفس التنبيهات اللي بتظهر لكل واحد، وبتختفي لما صاحبها يعملها.${isOpsUser() ? ' لو فيها حاجة غلط: «إلغاء التنبيه».' : ''}</p>`;
     team.forEach((t, ti) => {
       h += `<div class="card" id="team${ti}"><div class="rowb"><p class="ctitle" style="font-size:17px">${esc(t.name)} <span class="ro" style="font-weight:400">· ${esc(t.role)}</span></p><span class="tag ${t.alerts.length ? 'red' : 'gray'}">${t.alerts.length}</span></div>`;
       if (!t.alerts.length) h += '<p class="csub">مفيش تنبيهات عنده دلوقتي</p>';
       h += `<div class="alerts" style="margin:8px 0 0">${t.alerts.map((a, i) => { byKey['t' + ti + '_' + i] = a; return alertHtml(a, 't' + ti + '_' + i); }).join('')}</div></div>`;
     });
   }
+  h += cancelledCard(S.al.cancelled);
   h += '<p class="csub" style="text-align:center;margin:12px 0 24px">التنبيهات بتتحدّث كل ما تفتح الشاشة، وبتختفي لوحدها لما الحاجة تتعمل.</p>';
   $('#main').innerHTML = h;
   $('#hdrCount').textContent = '';
-  document.querySelectorAll('[data-ai]').forEach(el => el.onclick = ev => { if (ev.target.closest('[data-ard]')) return; goAlert(byKey[el.dataset.ai]); });
+  document.querySelectorAll('[data-ai]').forEach(el => el.onclick = ev => { if (ev.target.closest('[data-ard],[data-acx]')) return; goAlert(byKey[el.dataset.ai]); });
+  document.querySelectorAll('[data-acx]').forEach(b => b.onclick = async () => {
+    const k = b.dataset.acx, a = byKey[k];
+    if (S.alArm !== k) { S.alArm = k; return drawAlerts(); }
+    b.disabled = true;
+    try { const r = await api('alertCancel', { ck: a.ck, text: (a.who ? a.who + ': ' : '') + a.text }); if (!r.ok) { b.disabled = false; return toast(r.error); } S.alArm = null; toast('اتلغى', true); loadAlerts(); loadBadges(); }
+    catch (e) { b.disabled = false; toast('مفيش اتصال، جرّب تاني'); }
+  });
+  document.querySelectorAll('[data-arst]').forEach(b => b.onclick = async () => {
+    const c = S.al.cancelled[Number(b.dataset.arst)]; b.disabled = true;
+    try { const r = await api('alertRestore', { ck: c.ck, text: c.text }); if (!r.ok) { b.disabled = false; return toast(r.error); } toast('رجع', true); loadAlerts(); loadBadges(); }
+    catch (e) { b.disabled = false; toast('مفيش اتصال، جرّب تاني'); }
+  });
+  document.querySelectorAll('[data-asw]').forEach(b => b.onclick = async () => {
+    const [name, on] = b.dataset.asw.split('|'); b.disabled = true;
+    try { const r = await api('alertSwitch', { name, on: on === '1' }); if (!r.ok) { b.disabled = false; return toast(r.error); } toast(SW_NAMES[name] + (on === '1' ? ' اشتغلت' : ' اتوقفت'), true); S.ext = null; loadAlerts(); loadBadges(); }
+    catch (e) { b.disabled = false; toast('مفيش اتصال، جرّب تاني'); }
+  });
   document.querySelectorAll('[data-ard]').forEach(b => b.onclick = async () => {
     const a = byKey[b.dataset.ard]; b.disabled = true;
     try { const r = await api('alertRead', { id: a.id, text: a.text }); if (!r.ok) { b.disabled = false; return toast(r.error); } list.splice(list.indexOf(a), 1); (S.badges = S.badges || {}).alerts = list.length; paintBadges(); drawAlerts(); toast('تمام', true); }
@@ -1168,12 +1212,13 @@ function extAlertDefs() {
 
 function extTopHtml() {
   const f = S.extFilter;
-  const defs = extAlertDefs().map(d => d.concat(extCount(d[0]))).filter(d => d[3]);
+  const defs = S.ext.muted ? [] : extAlertDefs().map(d => d.concat(extCount(d[0]))).filter(d => d[3]);
   let h = '';
   if (S.extFocus) {
     h += `<div class="note blue rowb" style="margin:0 0 10px"><span>عرض بند واحد من التنبيهات</span><button class="btn ghost" style="width:auto;min-height:36px" data-xfocus="0">اعرض الكل</button></div>`;
   } else {
     if (defs.length) h += `<div class="alerts">${defs.map(d => `<button class="alert ${d[1]}" data-xf="${d[0]}"><span>${esc(d[2])}</span><span>${d[3]}</span></button>`).join('')}</div>`;
+    else if (S.ext.muted) { if (isOpsUser()) h += '<div class="note blue" style="margin:0 0 10px">تنبيهات التشغيل الخارجي موقفة دلوقتي — بتشغّلها من شاشة التنبيهات</div>'; }
     else if (S.ext.items.length) h += '<div class="note blue" style="margin:0 0 10px">مفيش تنبيهات — كل البنود ماشية في معادها</div>';
     const segs = [['all', 'الكل'], ['late', 'متأخر'], ['out', 'عند المورد'], ['done', 'خلص']];
     h += `<div class="seg">${segs.map(s => `<button data-xf="${s[0]}" class="xs ${f === s[0] ? 'on' : ''}">${s[1]}<small>${extCount(s[0])}</small></button>`).join('')}</div>`;
@@ -1198,13 +1243,16 @@ function drawExt() {
     // v1.1.4: «بالمشروع» و«بالمرحلة» — كل مجموعة كارت بيفتح ويقفل
     const v = S.extView === 'stage' ? 'stage' : 'project';
     h += `<div class="seg"><button data-xv="project" class="${v === 'project' ? 'on' : ''}">بالمشروع</button><button data-xv="stage" class="${v === 'stage' ? 'on' : ''}">بالمرحلة</button></div>`;
-    const keyOf = v === 'project' ? (x => x.project || x.so || x.wo || 'من غير مشروع') : (x => x.stage || x.opName || x.op);
+    // v1.1.5: المشروع + العميل (البروج بتاع Innovo غير البروج بتاع Forward)
+    const keyOf = v === 'project' ? (x => x.project ? x.project + (x.client ? ' — ' + x.client : '') : (x.so || x.wo || 'من غير مشروع')) : (x => x.stage || x.opName || x.op);
     groupBy(list, keyOf).forEach((items, k) => {
       const gk = v + '|' + k, open = S.extGrp.has(gk);
       const late = items.filter(x => x.late || x.overdue).length, done = items.filter(x => x.state === 'done').length;
+      const ps = v === 'project' ? (items[0].projStatus || '') : '';
+      const stTag = /معل/.test(ps) ? '<span class="tag amber">معلق</span> ' : /موقوف/.test(ps) ? '<span class="tag amber">موقوف</span> ' : '';
       const out = items.reduce((a, x) => a + xq(x).atVendor, 0);
       const sub = v === 'project' ? [...new Set(items.map(x => x.stage || x.opName))].join('، ') : [...new Set(items.map(x => x.project || x.wo))].join('، ');
-      h += `<div class="card tap" data-xg="${esc(gk)}"><div class="rowb"><div><p class="ctitle">${esc(k)}</p><p class="csub">${esc(sub)}</p></div><div style="text-align:end">${late ? `<span class="tag red">متأخر ${late}</span> ` : ''}<span class="tag ${done === items.length ? 'green' : ''}">${done}/${items.length}</span></div></div>
+      h += `<div class="card tap" data-xg="${esc(gk)}"><div class="rowb"><div><p class="ctitle">${esc(k)}</p><p class="csub">${esc(sub)}</p></div><div style="text-align:end">${stTag}${late ? `<span class="tag red">متأخر ${late}</span> ` : ''}${done === items.length ? '<span class="tag green">مكتمل</span>' : `<span class="tag">${done}/${items.length}</span>`}</div></div>
         <p class="csub" style="margin-top:8px">${items.length} ${items.length >= 3 && items.length <= 10 ? 'بنود' : 'بند'}${out ? ' · عند المورد ' + out + ' قطعة' : ''} · <b>${open ? '▲ إخفاء' : '▼ عرض'}</b></p></div>`;
       if (open) h += `<div style="margin:-4px 0 14px;padding-inline-start:10px;border-inline-start:3px solid var(--line)">${items.map(extCard).join('')}</div>`;
     });
@@ -1321,6 +1369,10 @@ function extCard(x) {
       <div class="pick" style="margin-top:8px">${URGE_CHIPS.map(c => `<button class="chip ${open.note === c ? 'on' : ''}" data-xchip="${esc(c)}">${esc(c)}</button>`).join('')}</div>
       <input class="txt" id="xnote" style="margin-top:8px" maxlength="200" placeholder="ملاحظة (اختياري)" value="${esc(open.val || '')}">
       <div class="btnrow"><button class="btn" style="background:#C98A00" data-xgo="urge">أيوه، ابعت استعجال</button><button class="btn sec" data-xcancel="1">إلغاء</button></div>`;
+  } else if (open && open.mode === 'done') {
+    h += `<div class="confirm">هيتسجل إن البند ده اتبعت ورجع كامل (${x.qty} قطعة) — من غير تأكيد مدير الإنتاج. استخدمه لتصحيح البيانات بس.</div>
+      <input class="txt" id="xnote" style="margin-top:8px" maxlength="200" placeholder="ملاحظة (اختياري) — مثلاً: رجعت من الليزر قبل كده" value="${esc(open.val || '')}">
+      <div class="btnrow"><button class="btn green" data-xgo="done">أيوه، رجع كامل</button><button class="btn sec" data-xcancel="1">إلغاء</button></div>`;
   } else if (open && open.mode === 'note') {
     h += `<p class="field">${x.dispute || x.urgent ? 'رد / ملاحظة' : 'ملاحظة'}</p><textarea class="txt" id="xnote" maxlength="300" placeholder="مثلاً: المورد طلب يوم زيادة">${esc(open.val || '')}</textarea>
       <div class="btnrow"><button class="btn" data-xgo="note">حفظ</button><button class="btn sec" data-xcancel="1">إلغاء</button></div>`;
@@ -1336,6 +1388,8 @@ function extCard(x) {
     if (x.canNote) acts += `<button class="btn sec" data-xopen="note">${isBuyer() && (x.dispute || x.urgent) ? 'رد' : 'ملاحظة'}</button>`;
     if (acts) h += `<div class="btnrow">${acts}</div>`;
     if (x.canCorrect) h += `<button class="btn ghost" style="margin-top:4px" data-xopen="correct">تصحيح الراجع (لو اتسجل رقم غلط)</button>`;
+    if (x.canDone) h += `<button class="btn ghost" style="margin-top:4px" data-xopen="done">رجع كامل (تصحيح بيانات)</button>`;
+    if (x.virtual && x.state !== 'done') h += `<p class="csub" style="margin-top:8px">مرحلة خارجية من مسار الأجزاء — مالهاش ميعاد إرسال في الخطة لسه</p>`;
     if (!x.canReturn && !isBuyer() && (x.state === 'out' || x.state === 'partial')) h += `<p class="csub" style="margin-top:8px">الرجوع بيسجله أ. شريف (المشتريات) وإنت بتأكد الاستلام</p>`;
     if (isBuyer() && x.state === 'notsent') h += `<p class="csub" style="margin-top:8px">الإرسال بيسجله مدير الإنتاج</p>`;
   }
@@ -1408,6 +1462,8 @@ async function extGo(x, mode, btn) {
     const t = [o.note, (o.val || '').trim()].filter(Boolean).join(' — ');
     if (!t) return toast('اختار أو اكتب إيه اللي ماوصلش');
     action = 'extConfirm'; body.ok = false; body.note = t; okMsg = 'اتسجل «لأ ماوصلتش» — التنبيه وصل لأ. شريف وم. عبدالله';
+  } else if (mode === 'done') {
+    action = 'extDone'; body.note = (o.val || '').trim(); okMsg = 'اتسجل: رجع كامل (' + x.qty + ')';
   } else if (mode === 'urge') {
     action = 'extUrge'; body.note = [o.note, (o.val || '').trim()].filter(Boolean).join(' — '); okMsg = 'الاستعجال اتبعت — هيظهر لأ. شريف في التنبيهات';
   } else {
@@ -2137,13 +2193,28 @@ function imageIdForCode(code) {
   return '';
 }
 const IMGQ = { run: 0, q: [], max: 4 };
+// v1.1.5: صور الأجزاء الصغيرة بتتخزن على الموبايل — بعد أول مرة بتظهر على طول من غير السيرفر
+const IMGDB = (() => {
+  let dbp = null;
+  const open = () => dbp || (dbp = new Promise(res => {
+    try { const r = indexedDB.open('napata', 1); r.onupgradeneeded = () => r.result.createObjectStore('img'); r.onsuccess = () => res(r.result); r.onerror = () => res(null); }
+    catch (e) { res(null); }
+  }));
+  const get = k => open().then(db => db ? new Promise(res => { try { const q = db.transaction('img').objectStore('img').get(k); q.onsuccess = () => res(q.result && q.result.d || null); q.onerror = () => res(null); } catch (e) { res(null); } }) : null);
+  const set = (k, d) => open().then(db => { if (db) try { db.transaction('img', 'readwrite').objectStore('img').put({ d, t: Date.now() }, k); } catch (e) {} });
+  // اللي مااتفتحش من 60 يوم بيتمسح
+  const prune = () => open().then(db => { if (!db) return; try { const st = db.transaction('img', 'readwrite').objectStore('img'), old = Date.now() - 60 * 864e5; const c = st.openCursor(); c.onsuccess = () => { const x = c.result; if (!x) return; if (!x.value || x.value.t < old) x.delete(); x.continue(); }; } catch (e) {} });
+  setTimeout(prune, 15000);
+  return { get, set };
+})();
 const BIG = new Map(); // آخر 6 صور مكبّرة بس في الذاكرة
 function fetchImg(id, big) {
   const key = (big ? 'b:' : 's:') + id;
   if (!big && S.imgs[id]) return Promise.resolve(S.imgs[id]);
   if (big && BIG.has(id)) return Promise.resolve(BIG.get(id));
   if (S.imgP[key]) return S.imgP[key];
-  const p = new Promise(res => { const j = { id, big, res }; big ? IMGQ.q.unshift(j) : IMGQ.q.push(j); pumpImg(); }).then(d => {
+  const net = () => new Promise(res => { const j = { id, big, res }; big ? IMGQ.q.unshift(j) : IMGQ.q.push(j); pumpImg(); }).then(d => { if (d && !big) IMGDB.set(key, d); return d; });
+  const p = (big ? net() : IMGDB.get(key).then(c => c || net())).then(d => {
     delete S.imgP[key];
     if (d) { if (big) { BIG.set(id, d); if (BIG.size > 6) BIG.delete(BIG.keys().next().value); } else S.imgs[id] = d; }
     return d;
@@ -2878,10 +2949,19 @@ const Demo = (() => {
     ['FNPS001805-006', 'HD-OP92', 'دهان إلكتروستاتيك خارجي', 48, '2026-12-15', '2026-12-17', 'SO-25-00029-WO-03'],
     ['FNPS001805-012', 'HD-OP92', 'دهان إلكتروستاتيك خارجي', 96, '2026-12-17', '2026-12-20', 'SO-25-00029-WO-03']
   ];
-  const PARTS = { 'FNTB002301-006': 'جسم السلة الحديد (لحام خارجي)', 'FNTB002301-007': 'خوصة باب 324×40×4', 'FNBB001801-003': 'لوح علوي صاج 8مم 560×120', 'FNBB001801-004': 'لوح سفلي صاج 8مم 560×120', 'FNBB001801-005': 'عصب صاج 8مم 560×255', 'FNBB001801-006': 'شاسيه رجل بنش', 'FNPS001805-003': 'لوح علوي صاج 8مم 780×300', 'FNPS001805-004': 'لوح سفلي صاج 8مم 780×300', 'FNPS001805-005': 'عصب صاج 8مم 694×520', 'FNPS001805-006': 'شاسيه رجل طاولة', 'FNPS001805-009': 'لوح علوي صاج 8مم 480×120', 'FNPS001805-010': 'لوح سفلي صاج 8مم 480×120', 'FNPS001805-011': 'عصب صاج 8مم 480×239', 'FNPS001805-012': 'شاسيه رجل بنش بيكنيك' };
-  const WOS = {}; orders.forEach(o => o.products.forEach(p => { WOS[p.wo] = { so: o.so, project: o.project, client: o.client, product: p.name }; }));
+  const PARTS = { 'FNBW003501-001': 'جنب بنش صاج 3مم', 'FNBW003501-007': 'زاوية تثبيت 50×50', 'FNBW003501-006': 'شاسيه بنش', 'FNSA005701-002': 'جسم سلة العينة', 'FNTB002102-010': 'ضلع صاج للسلة', 'FNTB002301-006': 'جسم السلة الحديد (لحام خارجي)', 'FNTB002301-007': 'خوصة باب 324×40×4', 'FNBB001801-003': 'لوح علوي صاج 8مم 560×120', 'FNBB001801-004': 'لوح سفلي صاج 8مم 560×120', 'FNBB001801-005': 'عصب صاج 8مم 560×255', 'FNBB001801-006': 'شاسيه رجل بنش', 'FNPS001805-003': 'لوح علوي صاج 8مم 780×300', 'FNPS001805-004': 'لوح سفلي صاج 8مم 780×300', 'FNPS001805-005': 'عصب صاج 8مم 694×520', 'FNPS001805-006': 'شاسيه رجل طاولة', 'FNPS001805-009': 'لوح علوي صاج 8مم 480×120', 'FNPS001805-010': 'لوح سفلي صاج 8مم 480×120', 'FNPS001805-011': 'عصب صاج 8مم 480×239', 'FNPS001805-012': 'شاسيه رجل بنش بيكنيك' };
+  const WOS = {}; orders.forEach(o => o.products.forEach(p => { WOS[p.wo] = { so: o.so, project: o.project, client: o.client, product: p.name, status: 'جارٍ' }; }));
+  // v1.1.5: مشاريع فيها مراحل خارجية في المسار بس (مالهاش صفوف في التاب) — للتجربة
+  WOS['SO-N-26-00061-WO-01'] = { so: 'SO-N-26-00061', project: 'العالمية', client: 'Alamia', product: 'بنش WPC SE01', status: 'جارٍ' };
+  WOS['SO-N-26-00057-WO-01'] = { so: 'SO-N-26-00057', project: 'شاليا', client: 'خاطر سبورت', product: 'عينة سلة وبنش', status: 'معلّق' };
+  WOS['SO-N-26-00036-WO-09'] = { so: 'SO-N-26-00036', project: 'دلتا – Estate', client: 'Delta', product: 'سلة تيك', status: 'جارٍ' };
+  const VIRT = [['FNBW003501-001', 'HD-OP09', 'تقطيع ليزر خارجي', 12, 'SO-N-26-00061-WO-01', 0], ['FNBW003501-001', 'HD-OP10', 'تناية خارجي', 12, 'SO-N-26-00061-WO-01', 0],
+    ['FNBW003501-007', 'HD-OP09', 'تقطيع ليزر خارجي', 24, 'SO-N-26-00061-WO-01', 24], ['FNBW003501-006', 'HD-OP92', 'دهان إلكتروستاتيك خارجي', 6, 'SO-N-26-00061-WO-01', 0],
+    ['FNSA005701-002', 'HD-OP09', 'تقطيع ليزر خارجي', 4, 'SO-N-26-00057-WO-01', 0], ['FNTB002102-010', 'HD-OP09', 'تقطيع ليزر خارجي', 40, 'SO-N-26-00036-WO-09', 40]];
+  const DSW = { ext: false, aux: false }, DCX = new Map();
   const OPDEPT = { HD: 'قسم الحدادة', NJ: 'قسم النجارة', DH: 'قسم الدهانات', GRC: 'قسم GRC', GRP: 'قسم GRP' };
-  const ext = EXT_ROWS.map(r => ({ item: r[0], op: r[1], opName: r[2], qty: r[3], planSend: r[4], promised: r[5], wo: r[6], sent: '', backDate: '', returned: 0, status: 'لم يُرسل', notes: '' }));
+  const ext = EXT_ROWS.map(r => ({ item: r[0], op: r[1], opName: r[2], qty: r[3], planSend: r[4], promised: r[5], wo: r[6], sent: '', backDate: '', returned: 0, status: 'لم يُرسل', notes: '' }))
+    .concat(VIRT.map(r => ({ item: r[0], op: r[1], opName: r[2], qty: r[3], planSend: '', promised: '', wo: r[4], sent: '', backDate: '', returned: r[5], sentQty: r[5], status: r[5] ? 'رجع كامل' : 'لم يُرسل', notes: '', virtual: true, stage: r[2] })));
   const ROLE = Object.fromEntries(users.map(u => [u.name, u.role]));
   const RA = 'م. عبد الرحمن', SH = 'أ. شريف';
   const sim = (item, op, returned, lines, promised) => {
@@ -2935,7 +3015,7 @@ const Demo = (() => {
     const state = !sentQty && !x.returned ? 'notsent' : (x.qty && x.returned >= x.qty ? 'done' : (x.returned > 0 ? 'partial' : 'out'));
     const toSend = Math.max(0, x.qty - sentQty), atVendor = Math.max(0, sentQty - x.returned), away = atVendor > 0;
     const overdue = away && x.promised < today;
-    return { state, sentQty, toSend, atVendor, ready: toSend > 0 && x.planSend <= today, late: (toSend > 0 && x.planSend < today) || overdue, overdue, daysLate: overdue ? daysBetween(x.promised, today) : 0, partial: state === 'partial' };
+    return { state, sentQty, toSend, atVendor, ready: toSend > 0 && !!x.planSend && x.planSend <= today, late: (toSend > 0 && !!x.planSend && x.planSend < today) || overdue, overdue, daysLate: overdue ? daysBetween(x.promised, today) : 0, partial: state === 'partial' };
   };
   const extView = u => {
     const ops = u.role === 'مدير عمليات', pm = u.role === 'مدير إنتاج', buy = u.role === 'مسؤول مشتريات';
@@ -2947,14 +3027,15 @@ const Demo = (() => {
       const st = extState(x, days[0]), th = thread(x.notes), away = st.atVendor > 0;
       const isPm = ops || (pm && canEdit(u, dept)), isBuy = ops || buy;
       const rid = th.reply ? 'reply|' + key + '|' + th.reply.ts : '';
-      const o = Object.assign({ key, part: PARTS[x.item] || '', partImage: DEMO_PART_IMG[x.item] ? 'demo-img:' + x.item : '', dept, so: w.so || '', project: w.project || '', client: w.client || '', product: w.product || '' }, x, st, {
+      const o = Object.assign({ key, part: PARTS[x.item] || '', partImage: DEMO_PART_IMG[x.item] ? 'demo-img:' + x.item : '', dept, so: w.so || '', project: w.project || '', client: w.client || '', projStatus: w.status || '', product: w.product || '' }, x, st, {
         pendingConfirm: th.pending, pendingQty: th.pendingQty, pendingKind: th.pendingKind, pendingBy: th.pendingBy,
         dispute: th.dispute ? { ts: th.dispute.ts, name: th.dispute.name, note: th.dispute.note } : null,
         urgent: th.urgent && st.state !== 'done' ? { ts: th.urgent.ts, name: th.urgent.name, note: th.urgent.note } : null,
         reply: th.reply && !th.pending && pm && !readIds.has(u.name + rid) ? { id: rid, ts: th.reply.ts, name: th.reply.name, text: th.reply.text } : null,
         canSend: isPm && st.toSend > 0, canReturn: isBuy && away, canCorrect: isBuy && st.sentQty > 0 && x.returned > 0,
-        canConfirm: isPm && th.pending, canUrge: isPm && away, canNote: true, canRecord: isPm });
+        canConfirm: isPm && th.pending, canUrge: isPm && away, canNote: true, canRecord: isPm, canDone: ops && st.state !== 'done' });
       o.mine = pm ? (o.ready || o.pendingConfirm || !!o.reply) : buy ? (o.overdue || !!o.urgent || !!o.dispute) : (o.ready || o.overdue || o.pendingConfirm || !!o.dispute || !!o.urgent);
+      if (!DSW.ext) o.mine = false;
       return o;
     }).filter(Boolean);
   };
@@ -3089,7 +3170,7 @@ const Demo = (() => {
   const alertsFor = u => {
     const out = [], add = a => out.push(a), today = days[0], p = pub(u);
     if (!p.alerts) return out;
-    const items = extView(u);
+    const items = DSW.ext ? extView(u) : [];
     if (u.role === 'مسؤول مشتريات') {
       items.forEach(x => {
         if (x.dispute) add({ id: 'd' + x.key, type: 'ext_dispute', level: 'red', tab: 'ext', ref: x.key, text: x.dispute.name + ': لأ ماوصلتش — ' + label(x), sub: x.dispute.note + ' · رد بملاحظة أو صحّح الراجع' });
@@ -3105,16 +3186,16 @@ const Demo = (() => {
         if (x.reply) add({ id: x.reply.id, type: 'ext_reply', level: 'blue', tab: 'ext', ref: x.key, dismiss: true, text: 'رد ' + x.reply.name + ': ' + label(x), sub: x.reply.text });
       });
       const ready = items.filter(x => x.ready);
-      if (ready.length) add({ id: 'ready', type: 'ext_ready', level: 'red', tab: 'ext', filter: 'ready', text: 'جاهز للإرسال ومتبعتش: ' + ready.length + (ready.length === 1 ? ' بند' : ' بنود'), sub: ready.slice(0, 3).map(label).join('، ') + (ready.length > 3 ? '...' : '') });
+      if (ready.length) add({ id: 'ready', ck: 'ready|' + u.name, type: 'ext_ready', level: 'red', tab: 'ext', filter: 'ready', text: 'جاهز للإرسال ومتبعتش: ' + ready.length + (ready.length === 1 ? ' بند' : ' بنود'), sub: ready.slice(0, 3).map(label).join('، ') + (ready.length > 3 ? '...' : '') });
     }
     if (u.role === 'مدير عمليات') {
       items.forEach(x => { if (x.dispute) add({ id: 'd' + x.key, type: 'ext_dispute', level: 'red', tab: 'ext', ref: x.key, text: x.dispute.name + ': لأ ماوصلتش — ' + label(x), sub: x.dispute.note + ' · مستني رد أ. شريف' }); });
       const od = items.filter(x => x.overdue);
-      if (od.length) add({ id: 'od', type: 'ext_overdue_sum', level: 'amber', tab: 'ext', filter: 'overdue', text: od.length + (od.length === 1 ? ' بند متأخر' : ' بنود متأخرة') + ' في الرجوع من بره', sub: 'أكتر واحد متأخر ' + Math.max(...od.map(x => x.daysLate)) + ' يوم' });
+      if (od.length) add({ id: 'od', ck: 'overdue_sum', type: 'ext_overdue_sum', level: 'amber', tab: 'ext', filter: 'overdue', text: od.length + (od.length === 1 ? ' بند متأخر' : ' بنود متأخرة') + ' في الرجوع من بره', sub: 'أكتر واحد متأخر ' + Math.max(...od.map(x => x.daysLate)) + ' يوم' });
       const pend = {}; mr.forEach(l => { if (l.status === 'مرسل') (pend[l.no] = pend[l.no] || []).push(l); });
       Object.keys(pend).forEach(no => { const ls = pend[no]; add({ id: 'm' + no, type: 'mr_approve', level: ls[0].type === 'طارئ' ? 'red' : 'blue', tab: 'mr', ref: no, text: 'طلب ' + ls[0].type + ' مستني اعتمادك: ' + no, sub: ls[0].dept + ' · ' + ls[0].by + ' · ' + plural(ls.length, 'صنف', 'أصناف') }); });
     }
-    if (p.mrSend) {
+    if (p.mrSend && DSW.aux) {
       const depts = u.role === 'مدير إنتاج' ? u.depts : ALL;
       const pms = d => users.filter(x => x.role === 'مدير إنتاج' && x.depts.indexOf(d) >= 0).map(x => x.name);
       depts.forEach(d => {
@@ -3125,8 +3206,9 @@ const Demo = (() => {
     }
     if (p.pur) purData().alerts.forEach(a => { if (u.role === 'مسؤول مشتريات' || a.type === 'pur_missing') add(a); });
     v11Alerts(u).forEach(add);
+    out.forEach(a => { if (!a.ck) a.ck = a.id; });
     const rank = { red: 0, amber: 1, blue: 2 };
-    return out.sort((a, b) => rank[a.level] - rank[b.level]);
+    return out.filter(a => !DCX.has(a.ck)).sort((a, b) => rank[a.level] - rank[b.level]);
   };
   async function call(b) {
     let u = users.find(x => x.name === (b.name || (me && me.name) || S.name));
@@ -3204,12 +3286,19 @@ const Demo = (() => {
       case 'alerts': {
         // v0.8: مدير العمليات بيشوف تنبيهات كل واحد في الفريق (عرض بس)
         const team = u.role === 'مدير عمليات' ? users.filter(x => x.role === 'مدير إنتاج' || x.role === 'مسؤول مشتريات' || x.role === 'مسؤول جودة').map(x => ({ name: x.name, role: x.role,
-          alerts: alertsFor(x).map(a => Object.assign({}, a, { id: 'team|' + x.name + '|' + a.id, who: x.name, dismiss: false })) })) : null;
-        return wait(Object.assign({ ok: true, today: days[0], alerts: alertsFor(u) }, team ? { emergency: emergency(), team } : {}));
+          alerts: alertsFor(x).map(a => Object.assign({}, a, { id: 'team|' + x.name + '|' + a.id, ck: a.ck, who: x.name, dismiss: false })) })) : null;
+        return wait(Object.assign({ ok: true, today: days[0], alerts: alertsFor(u) }, team ? { emergency: emergency(), team, cancelled: [...DCX.values()].reverse(), switches: Object.assign({}, DSW) } : {}));
+      }
+      case 'alertCancel': case 'alertRestore': case 'alertSwitch': {
+        if (u.role !== 'مدير عمليات') return wait({ ok: false, error: 'ده لمدير العمليات بس' });
+        if (b.action === 'alertCancel') DCX.set(b.ck, { ck: b.ck, text: b.text || b.ck, by: u.name, date: days[0] });
+        else if (b.action === 'alertRestore') DCX.delete(b.ck);
+        else if (b.name === 'ext' || b.name === 'aux') DSW[b.name] = !!b.on; else return wait({ ok: false, error: 'المفتاح مش معروف' });
+        return wait({ ok: true, switches: Object.assign({}, DSW) });
       }
       case 'alertRead': if (!/^(reply|rep|stgd|qc)\|/.test(b.id)) return wait({ ok: false, error: 'التنبيه ده بيختفي لوحده لما يتحل' }); readIds.add(u.name + b.id); return wait({ ok: true });
-      case 'ext': return wait(pub(u).ext ? { ok: true, today: days[0], items: extView(u) } : { ok: false, error: 'الشاشة دي مش ضمن صلاحياتك' });
-      case 'extSend': case 'extReturn': case 'extNote': case 'extConfirm': case 'extUrge': case 'extCorrect': {
+      case 'ext': return wait(pub(u).ext ? { ok: true, today: days[0], items: extView(u), muted: !DSW.ext } : { ok: false, error: 'الشاشة دي مش ضمن صلاحياتك' });
+      case 'extSend': case 'extReturn': case 'extNote': case 'extConfirm': case 'extUrge': case 'extCorrect': case 'extDone': {
         const x = extFind(b.key); if (!x) return wait({ ok: false, error: 'البند مش موجود' });
         const v = extView(u).find(y => y.key === b.key); if (!v) return wait({ ok: false, error: 'القسم ده مش ضمن صلاحياتك' });
         const isPm = v.canRecord, isBuy = u.role === 'مسؤول مشتريات' || u.role === 'مدير عمليات';
@@ -3248,6 +3337,13 @@ const Demo = (() => {
           if (v.urgent && v.urgent.ts.slice(0, 10) === isoDate(new Date())) return wait({ ok: false, error: 'فيه استعجال متسجل النهارده ولسه أ. شريف مردش' });
           addLog(x, u, 'استعجال' + (b.note ? ' — ' + b.note : ''));
         }
+        if (b.action === 'extDone') {
+          if (u.role !== 'مدير عمليات') return wait({ ok: false, error: 'ده لمدير العمليات بس' });
+          if (x.returned >= x.qty) return wait({ ok: false, error: 'البند متسجل إنه رجع كامل' });
+          x.sentQty = x.qty; x.returned = x.qty; x.status = 'رجع كامل'; if (!x.sent) x.sent = days[0]; x.backDate = x.backDate || days[0];
+          addLog(x, u, 'تمام وصلت — رجع كامل ' + x.qty + ' من ' + x.qty + ' (تصحيح من مدير العمليات)' + (b.note ? ' — ' + b.note : ''));
+        }
+        if (x.virtual) { x.virtual = false; x.notes = '[' + stamp() + ' · التطبيق] ملاحظة: البند اتضاف من «مسار الأجزاء» (مرحلة خارجية)' + (x.notes ? '\n' + x.notes : ''); }
         if (b.action === 'extNote') { let t = String(b.text || '').trim(); if (!t) return wait({ ok: false, error: 'اكتب الملاحظة' }); if (/^(تمام وصلت|لأ ماوصلتش|استعجال|تصحيح الراجع|رجع \d+ — المجموع|اتبعت \d+)/.test(t)) t = 'ملاحظة: ' + t; addLog(x, u, t); }
         return wait({ ok: true, item: extView(u).find(y => y.key === b.key) });
       }
