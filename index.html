@@ -1179,6 +1179,8 @@ async function loadExt(pre) {
   try {
     const r = await api('ext');
     if (!r.ok) throw new Error(r.error);
+    // v1.1.6: والتنبيهات موقفة، مفيش «متأخر» ولا «جاهز للإرسال» على البنود لحد ما البيانات تتصحح
+    if (r.muted) (r.items || []).forEach(x => { x.late = x.ready = x.overdue = false; x.daysLate = 0; });
     S.ext = r; if (!had) { S.extOpen = null; S.extSaved = {}; }
     if (!pre && S.tab === 'ext' && (!had || idle('ext'))) drawExt();
   } catch (e) { if (pre || had || S.tab !== 'ext') return; $('#main').innerHTML = `<p class="empty">مقدرتش أجيب التشغيل الخارجي<br>${esc(e.message)}</p><button class="btn" onclick="loadExt()">جرّب تاني</button>`; }
@@ -1220,7 +1222,7 @@ function extTopHtml() {
     if (defs.length) h += `<div class="alerts">${defs.map(d => `<button class="alert ${d[1]}" data-xf="${d[0]}"><span>${esc(d[2])}</span><span>${d[3]}</span></button>`).join('')}</div>`;
     else if (S.ext.muted) { if (isOpsUser()) h += '<div class="note blue" style="margin:0 0 10px">تنبيهات التشغيل الخارجي موقفة دلوقتي — بتشغّلها من شاشة التنبيهات</div>'; }
     else if (S.ext.items.length) h += '<div class="note blue" style="margin:0 0 10px">مفيش تنبيهات — كل البنود ماشية في معادها</div>';
-    const segs = [['all', 'الكل'], ['late', 'متأخر'], ['out', 'عند المورد'], ['done', 'خلص']];
+    const segs = S.ext.muted ? [['all', 'الكل'], ['out', 'عند المورد'], ['done', 'خلص']] : [['all', 'الكل'], ['late', 'متأخر'], ['out', 'عند المورد'], ['done', 'خلص']];
     h += `<div class="seg">${segs.map(s => `<button data-xf="${s[0]}" class="xs ${f === s[0] ? 'on' : ''}">${s[1]}<small>${extCount(s[0])}</small></button>`).join('')}</div>`;
     const named = Object.fromEntries(extAlertDefs().map(d => [d[0], d[2]]));
     if (named[f]) h += `<div class="note blue rowb" style="margin:0 0 10px"><span>عرض: ${esc(named[f])}</span><button class="btn ghost" style="width:auto;min-height:36px" data-xf="all">اعرض الكل</button></div>`;
