@@ -499,9 +499,7 @@ async function enterApp(user) {
   const tabs = navTabs().map(t => t[0]);
   if (tabs.indexOf(S.tab) < 0) S.tab = tabs[0];
   shell();
-  openTab(S.tab);
-  loadBadges();
-  setTimeout(prefetch, 700);
+  startLoads();
   if (!fresh) api('me').then(r => {
     if (!r.ok || !S.user) return;
     LS.set('user.' + S.name, JSON.stringify(r.user));
@@ -510,7 +508,15 @@ async function enterApp(user) {
 }
 
 /* v1.0.2: تحميل باقي التابات في الخلفية بعد الدخول، علشان التنقل بينها يبقى فوري */
-function prefetch() {
+// v1.1.7: الفتح كان بيبعت 8 طلبات للسيرفر في نفس اللحظة، فكلها بتتزاحم والشاشة الأولى بتستنى.
+// دلوقتي: الشاشة المفتوحة والأرقام الأول، وبعدها باقي التابات واحدة ورا التانية.
+function startLoads() {
+  const g = S.gen;
+  const first = Promise.resolve(openTab(S.tab)).catch(() => {});
+  const b = loadBadges();
+  Promise.all([first, b]).then(() => setTimeout(() => { if (S.gen === g) prefetch(g); }, 400));
+}
+async function prefetch(g) {
   if (!S.user) return;
   const jobs = {
     work: () => S.data ? null : loadWork(true),
@@ -520,7 +526,11 @@ function prefetch() {
     alerts: () => S.al ? null : loadAlerts(true),
     pur: () => S.pur ? null : loadPur(false, true)
   };
-  navTabs().map(t => t[0]).filter(t => t !== S.tab && jobs[t]).forEach((t, i) => setTimeout(() => { if (S.user) jobs[t](); }, i * 350));
+  for (const t of navTabs().map(t => t[0]).filter(t => jobs[t])) {
+    if (!S.user || S.gen !== g) return;
+    if (t === S.tab) continue;
+    try { await jobs[t](); } catch (e) {}
+  }
 }
 // الشاشة مش في نص كتابة أو تأكيد (علشان التحديث في الخلفية مايمسحش اللي المستخدم بيعمله)
 function idle(t) {
@@ -569,13 +579,15 @@ function paintNav() { document.querySelectorAll('[data-tab]').forEach(b => b.cla
 function openTab(t) {
   S.tab = t; S.alView = null; paintNav();
   $('#send').innerHTML = ''; $('#hdrCount').textContent = '';
-  if (t === 'work') { S.path = []; if (S.data) drawWork(); else loadWork(); }
-  else if (t === 'orders') { S.openOrder = null; loadOrders(); }
-  else if (t === 'ext') loadExt();
-  else if (t === 'mr') loadMr();
-  else if (t === 'alerts') loadAlerts();
-  else if (t === 'pur') { if (S.pur && S.shoot && S.shoot.step !== 'idle') drawPur(); else loadPur(); }
+  let p = null;
+  if (t === 'work') { S.path = []; if (S.data) drawWork(); else p = loadWork(); }
+  else if (t === 'orders') { S.openOrder = null; p = loadOrders(); }
+  else if (t === 'ext') p = loadExt();
+  else if (t === 'mr') p = loadMr();
+  else if (t === 'alerts') p = loadAlerts();
+  else if (t === 'pur') { if (S.pur && S.shoot && S.shoot.step !== 'idle') drawPur(); else p = loadPur(); }
   window.scrollTo(0, 0);
+  return p;
 }
 
 async function loadBadges() {
@@ -1150,9 +1162,7 @@ function viewAs(u) {
   closeLayers();
   S.tab = navTabs()[0][0];
   shell();
-  openTab(S.tab);
-  loadBadges();
-  setTimeout(prefetch, 700);
+  startLoads();
 }
 function exitViewAs() {
   const v = S.viewAs;
