@@ -351,22 +351,26 @@ async function bioAvailable() {
 async function bioRegister(name) {
   const cred = await navigator.credentials.create({ publicKey: {
     challenge: rnd(32),
-    rp: { name: 'NAPATA' },
+    rp: { id: location.hostname, name: 'NAPATA' },
     user: { id: new TextEncoder().encode(name).slice(0, 64), name: name, displayName: name },
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
-    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'preferred' },
+    // v1.1.8: «required» علشان البصمة تتحفظ فعلًا في مدير كلمات السر بتاع الموبايل (كانت بتتسجل ساعات من غير ما تتحفظ)
+    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'required', requireResidentKey: true },
     timeout: 60000
   }});
   LS.set('cred.' + name, b64(cred.rawId));
+  LS.set('bioFail.' + name, null);
 }
 async function bioVerify(name) {
   const id = LS.get('cred.' + name);
   if (!id) return false;
   await navigator.credentials.get({ publicKey: {
     challenge: rnd(32),
-    allowCredentials: [{ type: 'public-key', id: unb64(id), transports: ['internal'] }],
+    rpId: location.hostname,
+    allowCredentials: [{ type: 'public-key', id: unb64(id) }],
     userVerification: 'required', timeout: 60000
   }});
+  LS.set('bioFail.' + name, null);
   return true;
 }
 
@@ -476,7 +480,10 @@ function bioOffer(name) {
 async function tryBio(name) {
   try {
     if (await bioVerify(name)) { touch(); setBusy(true); await enterApp(); }
-  } catch (e) { setBusy(false); const el = $('#err'); if (el) el.textContent = 'البصمة منفعتش، اكتب رقمك السري'; }
+  } catch (e) {
+    setBusy(false); LS.set('bioFail.' + name, '1');
+    const el = $('#err'); if (el) el.textContent = 'البصمة منفعتش، اكتب رقمك السري. لو الموبايل قال No passkeys: ادخل بالرقم، وسجّل البصمة من جديد من «إعداداتي».';
+  }
 }
 
 function lockScreen() {
@@ -2377,10 +2384,11 @@ async function openMe() {
   const P = openPage('إعداداتي', name);
   const draw = async () => {
     const has = !!LS.get('cred.' + name);
+    const failed = has && !!LS.get('bioFail.' + name);
     const av = await bioAvailable();
     let h = `<div class="card"><p class="ctitle" style="font-size:17px">البصمة على الموبايل ده</p>
-      <p class="csub">${has ? 'البصمة متسجلة — بتفتح التطبيق ببصمتك.' : (av ? 'مفيش بصمة متسجلة. تقدر تضيفها وتفتح بيها بدل الرقم.' : 'الموبايل ده مفيهوش بصمة أو مش مفعّلة فيه.')}</p>
-      ${has ? '<button class="btn sec" id="bioDel" style="margin-top:10px">إزالة البصمة من الموبايل ده</button>' : (av ? '<button class="btn" id="bioAdd" style="margin-top:10px">إضافة بصمة</button>' : '')}
+      <p class="csub">${has ? (failed ? '<b style="color:#b42318">آخر مرة البصمة منفعتش في الدخول.</b> اضغط «سجّل البصمة من جديد» وأكّد ببصمتك، وبعدها اضغط «جرّب البصمة».' : 'البصمة متسجلة — بتفتح التطبيق ببصمتك.') : (av ? 'مفيش بصمة متسجلة. تقدر تضيفها وتفتح بيها بدل الرقم.' : 'الموبايل ده مفيهوش بصمة أو مش مفعّلة فيه.')}</p>
+      ${has ? `${av ? `<button class="btn${failed ? '' : ' sec'}" id="bioAdd" style="margin-top:10px">سجّل البصمة من جديد</button>` : ''}<button class="btn sec" id="bioTest" style="margin-top:10px">جرّب البصمة</button><button class="btn sec" id="bioDel" style="margin-top:10px">إزالة البصمة من الموبايل ده</button>` : (av ? '<button class="btn" id="bioAdd" style="margin-top:10px">إضافة بصمة</button>' : '')}
       <p class="csub" style="margin-top:8px">البصمة بتتحفظ على الموبايل ده بس. على أي موبايل تاني بتسجلها من هناك.</p></div>`;
     if (V11()) h += `<div class="card"><p class="ctitle" style="font-size:17px">تغيير الرقم السري</p>
       <p class="field">الرقم الحالي</p><input class="txt" id="pOld" inputmode="numeric" maxlength="4" type="password" autocomplete="current-password">
@@ -2393,7 +2401,8 @@ async function openMe() {
     P.set(h);
     const q = s => P.body.querySelector(s);
     if (q('#bioAdd')) q('#bioAdd').onclick = async () => { try { await bioRegister(name); toast('البصمة اتسجلت', true); draw(); } catch (e) { toast('البصمة متسجلتش'); } };
-    if (q('#bioDel')) q('#bioDel').onclick = () => { LS.set('cred.' + name, null); toast('البصمة اتشالت من الموبايل ده', true); draw(); };
+    if (q('#bioTest')) q('#bioTest').onclick = async () => { try { await bioVerify(name); toast('البصمة شغالة', true); } catch (e) { LS.set('bioFail.' + name, '1'); toast('البصمة منفعتش — اضغط «سجّل البصمة من جديد»'); } draw(); };
+    if (q('#bioDel')) q('#bioDel').onclick = () => { LS.set('cred.' + name, null); LS.set('bioFail.' + name, null); toast('البصمة اتشالت من الموبايل ده', true); draw(); };
     P.body.querySelectorAll('input[inputmode=numeric]').forEach(i => i.oninput = () => { i.value = i.value.replace(/\D/g, '').slice(0, 4); });
     if (q('#pGo')) q('#pGo').onclick = async () => {
       const o = q('#pOld').value, a = q('#pNew').value, b = q('#pNew2').value, er = q('#pErr');
