@@ -812,6 +812,10 @@ function taskCard(t, title, sub) {
   const reason = d.reason != null ? d.reason : t.reason;
   const saved = t.done !== null && d.qty == null;
   const after = Math.max(0, max - (qty === '' ? 0 : Number(qty)));
+  // v1.1.9: «متاح» = المنفذ في المرحلة اللي قبلها − المنفذ في المرحلة دي (أول مرحلة = إجمالي المتبقي). السكربت القديم مبيبعتش prevDone ← الكارت القديم.
+  const hasAv = t.prevDone !== undefined;
+  const av0 = hasAv ? availBefore(t) : 0;
+  const avAfter = Math.max(0, av0 - (qty === '' ? 0 : Number(qty)));
   const machine = t.outsourced ? `<span class="tag amber">${esc(t.machine)}</span>` : `<span class="tag gray">${esc(t.machine)}</span>`;
   const crew = t.outsourced ? '' : `<span class="csub">${t.techs} فني${t.helpers ? ' + ' + t.helpers + ' مساعد' : ''}</span>`;
   // v0.9: صورة الجزء (لو موجودة) في أول الكارت — من غير صورة مفيش أي مكان فاضي
@@ -819,11 +823,15 @@ function taskCard(t, title, sub) {
   let h = `<div class="card ${saved ? 'done' : ''} ${t.editable ? '' : 'ro'}" id="c_${cid(t.code)}">
     <div class="thead">${pimg}<div><p class="ctitle">${esc(title)}</p>${sub ? `<p class="csub">${esc(sub)}</p>` : ''}</div></div>
     <div class="rowb" style="margin-top:6px">${machine}${crew}</div>
-    <div class="facts">
+    <div class="facts">${hasAv ? `
+      <div class="fact"><b>${t.total}</b><span>الكمية الكلية</span></div>
+      <div class="fact" style="background:var(--blueBg)"><b style="color:var(--blue)">${t.required}</b><span>المطلوب ${t.date === S.data.today ? 'النهارده' : 'في اليوم ده'}</span></div>
+      <div class="fact" style="background:var(--greenBg)"><b style="color:var(--green)" data-av>${avAfter}</b><span>متاح</span></div>
+      <div class="fact"><b data-after>${after}</b><span>إجمالي المتبقي</span></div>` : `
       <div class="fact"><b>${t.total}</b><span>الكمية الكلية</span></div>
       <div class="fact"><b>${t.prior}</b><span>اتعمل قبل كده</span></div>
       <div class="fact" style="background:var(--blueBg)"><b style="color:var(--blue)">${t.required}</b><span>المطلوب ${t.date === S.data.today ? 'النهارده' : 'في اليوم ده'}</span></div>
-      <div class="fact"><b data-after>${after}</b><span>المتبقي بعد ${t.date === S.data.today ? 'النهارده' : 'اليوم ده'}</span></div>
+      <div class="fact"><b data-after>${after}</b><span>المتبقي بعد ${t.date === S.data.today ? 'النهارده' : 'اليوم ده'}</span></div>`}
     </div>`;
   if (t.material) h += `<div class="note amber">${esc(t.material)}</div>`;
   if (t.editable) {
@@ -844,6 +852,12 @@ function taskCard(t, title, sub) {
   return h + '</div>';
 }
 function cid(c) { return c.replace(/[^A-Za-z0-9]/g, '_'); }
+// v1.1.9: المتاح قبل كمية النهارده. prevDone لايف من السكربت (فيه تسجيل النهارده للمرحلة اللي قبلها)، وprior من خطة الصبح (من غير النهارده).
+function availBefore(t) {
+  const left = Math.max(0, t.total - t.prior);
+  if (t.prevDone == null) return left;
+  return Math.max(0, Math.min(left, t.prevDone - t.prior));
+}
 function reasonsHtml(code, sel) {
   return `<p class="csub" style="margin:12px 0 0">ليه أقل من المطلوب؟</p><div class="reasons">${S.data.reasons.map(r => `<button class="reason ${r === sel ? 'on' : ''}" data-r="${esc(r)}" data-rc="${esc(code)}">${esc(r)}</button>`).join('')}</div>`;
 }
@@ -862,6 +876,7 @@ function bindTasks() {
       d.qty = inp.value;
       const card = $('#c_' + cid(t.code));
       card.querySelector('[data-after]').textContent = Math.max(0, max - Number(inp.value || 0));
+      const avEl = card.querySelector('[data-av]'); if (avEl) avEl.textContent = Math.max(0, availBefore(t) - Number(inp.value || 0));
       const rs = card.querySelector('[data-rs]');
       const need = inp.value !== '' && Number(inp.value) < t.required;
       if (need && !rs.innerHTML) { rs.innerHTML = reasonsHtml(t.code, d.reason || t.reason); bindReasons(card); }
@@ -2850,12 +2865,15 @@ const Demo = (() => {
   let d = new Date();
   while (days.length < 6) { if (d.getDay() !== 5) days.push(isoDate(d)); d = addDays(d, 1); }
   const tasks = [];
-  days.forEach((day, i) => rows.forEach(r => {
+  days.forEach((day, i) => rows.forEach((r, ri) => {
     const [dept, so, project, client, wo, product, pq, part, pc, rep, total, stage, op, machine, techs, helpers, prior0, req, material] = r;
     const prior = Math.min(total, prior0 + req * i);
+    // v1.1.9: «متاح» — المنفذ في المرحلة اللي قبلها (نفس الجزء، الصف اللي قبله في القايمة)؛ أول مرحلة = null
+    const pr = ri > 0 && rows[ri - 1][8] === pc ? rows[ri - 1] : null;
+    const prevDone = pr ? Math.min(total, pr[16] + pr[17] * i) : null;
     const required = Math.min(req, total - prior);
     if (required <= 0) return;
-    tasks.push({ code: day + '|' + wo + '|' + pc + '|' + op, date: day, dept, so, project, client, wo, product, productCode: product.split(' ')[0], productQty: pq, part, partCode: pc, partImage: DEMO_PART_IMG[pc] ? 'demo-img:' + pc : '', repeat: rep, total, stage, op, machine, outsourced: machine.indexOf('تشغيل خارجي') === 0, techs, helpers, prior, required, material, done: null, reason: '', by: '' });
+    tasks.push({ code: day + '|' + wo + '|' + pc + '|' + op, date: day, dept, so, project, client, wo, product, productCode: product.split(' ')[0], productQty: pq, part, partCode: pc, partImage: DEMO_PART_IMG[pc] ? 'demo-img:' + pc : '', repeat: rep, total, stage, op, machine, outsourced: machine.indexOf('تشغيل خارجي') === 0, techs, helpers, prior, prevDone, required, material, done: null, reason: '', by: '' });
   }));
   const pins = JSON.parse(LS.get('demoPins') || '{}');
   let me = null;
