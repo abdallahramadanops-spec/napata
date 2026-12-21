@@ -1274,6 +1274,7 @@ function refreshExtTop() { const el = $('#xtop'); if (el) { el.innerHTML = extTo
 function drawExt() {
   if (S.tab !== 'ext' || !S.ext) return;
   const f = S.extFilter;
+  S.extPGrp = S.extPGrp || new Set();
   let h = `<div id="xtop">${extTopHtml()}</div>`;
   const pass = S.extFocus ? (x => x.key === S.extFocus) : (EXT_PASS[f] || EXT_PASS.all);
   const list0 = S.ext.items.filter(pass);
@@ -1311,23 +1312,35 @@ function drawExt() {
         let fh = '';
         if (subs.length > 1) fh = `<div class="pick" style="margin:0 0 10px">${['', ...subs].map((sv, si) => `<button class="chip ${(si === 0 ? sel == null : sel === sv) ? 'on' : ''}" data-xsg="${esc(gk)}" data-xsi="${si}">${si === 0 ? 'الكل' : esc(sv) + ' (' + items.filter(x => subOf(x) === sv).length + ')'}</button>`).join('')}</div>`;
         (S.extSubVals = S.extSubVals || {})[gk] = subs;
-        // v1.1.12: «اتبعت الكل» للبنود الظاهرة في المجموعة (المشروع كله، أو أجزاء منتج، أو مرحلة) — كل بند بالباقي اللي لسه متبعتش
-        const bulk = shown.filter(x => x.canSend && xq(x).toSend > 0);
-        (S.extBulkSets = S.extBulkSets || {})[gk] = bulk.map(x => x.key);
-        let bh = '';
-        if (bulk.length > 1) {
-          const what = S.extProd ? 'كل أجزاء ' + S.extProd : sel != null ? 'كل البنود الظاهرة' : v === 'project' ? 'المشروع كله' : 'المرحلة كلها';
-          const B = S.extBulk && S.extBulk.gk === gk ? S.extBulk : null;
-          if (!B) bh = `<button class="btn sec" style="margin:0 0 10px" data-xbulk="${esc(gk)}">اتبعت ${esc(what)} (${bulk.length} ${bulk.length >= 3 && bulk.length <= 10 ? 'بنود' : 'بند'})</button>`;
-          else if (B.running) bh = `<div class="confirm">جاري الحفظ… ${B.done} من ${B.total}</div>`;
-          else {
-            const byStage = groupBy(bulk, x => x.stage || x.opName || x.op);
-            const lines = [...byStage].map(([st, its]) => `${esc(st)}: ${its.length} ${its.length >= 3 && its.length <= 10 ? 'بنود' : 'بند'}، ${its.reduce((a, x) => a + xq(x).toSend, 0)} قطعة`).join('<br>');
-            bh = `<div class="confirm">هيتسجل إن ${bulk.length} بند اتبعوا النهارده، كل بند باللي لسه متبعتش منه:<br>${lines}</div>
-              <div class="btnrow"><button class="btn green" data-xbgo="${esc(gk)}">أيوه، سجّل</button><button class="btn sec" data-xbno="1">إلغاء</button></div>`;
-          }
+        // v1.1.12: «اتبعت الكل» — v1.1.13: بالمشروع، والمنتجات جوه المشروع صفوف بتفتح بسهم وفيها أجزاءها ورا بعض
+        const bulkHtml = (bk, arr, what) => {
+          const bulk = arr.filter(x => x.canSend && xq(x).toSend > 0);
+          (S.extBulkSets = S.extBulkSets || {})[bk] = bulk.map(x => x.key);
+          if (bulk.length < 1 || (bulk.length < 2 && bk === gk)) return '';
+          const B = S.extBulk && S.extBulk.gk === bk ? S.extBulk : null;
+          if (!B) return `<button class="btn sec" style="margin:0 0 10px" data-xbulk="${esc(bk)}">اتبعت ${esc(what)} (${bulk.length} ${bulk.length >= 3 && bulk.length <= 10 ? 'بنود' : 'بند'})</button>`;
+          if (B.running) return `<div class="confirm" style="margin:0 0 10px">جاري الحفظ… ${B.done} من ${B.total}</div>`;
+          const lines = [...groupBy(bulk, x => x.stage || x.opName || x.op)].map(([st, its]) => `${esc(st)}: ${its.length} ${its.length >= 3 && its.length <= 10 ? 'بنود' : 'بند'}، ${its.reduce((a, x) => a + xq(x).toSend, 0)} قطعة`).join('<br>');
+          return `<div class="confirm" style="margin:0 0 6px">هيتسجل إن ${bulk.length} بند اتبعوا النهارده، كل بند باللي لسه متبعتش منه:<br>${lines}</div>
+            <div class="btnrow" style="margin-bottom:10px"><button class="btn green" data-xbgo="${esc(bk)}">أيوه، سجّل</button><button class="btn sec" data-xbno="1">إلغاء</button></div>`;
+        };
+        const partOrder = (a, b) => (a.item || '').localeCompare(b.item || '') || (a.op || '').localeCompare(b.op || '');
+        let body = '';
+        if (v === 'project') {
+          const what = S.extProd ? 'كل أجزاء ' + S.extProd : sel != null ? 'كل البنود الظاهرة' : 'المشروع كله';
+          body += bulkHtml(gk, shown, what);
+          const pg = groupBy(shown, prodOf);
+          pg.forEach((pits, pn) => {
+            const pk = gk + '§' + pn, popen = pg.size === 1 || S.extPGrp.has(pk);
+            const pLeft = pits.reduce((a, x) => a + xq(x).toSend, 0), pDone = pits.filter(x => x.state === 'done').length;
+            body += `<div class="card tap" data-xpg="${esc(pk)}" style="background:var(--bg)"><div class="rowb"><div><p class="ctitle" style="font-size:16px">${esc(pn)}</p><p class="csub">${pits.length} ${pits.length >= 3 && pits.length <= 10 ? 'بنود' : 'بند'} · خلص ${pDone}${pLeft ? ' · لسه متبعتش ' + pLeft + ' قطعة' : ''}</p></div><b>${popen ? '▲' : '▼'}</b></div></div>`;
+            if (popen) body += `<div style="margin:-4px 0 12px;padding-inline-start:8px;border-inline-start:3px solid var(--blueBg)">${pg.size > 1 ? bulkHtml(pk, pits, 'كل أجزاء المنتج ده') : ''}${pits.slice().sort(partOrder).map(extCard).join('')}</div>`;
+          });
+        } else {
+          const what = S.extProd ? 'كل أجزاء ' + S.extProd : sel != null ? 'كل البنود الظاهرة' : 'المرحلة كلها';
+          body += bulkHtml(gk, shown, what) + shown.slice().sort((a, b) => prodOf(a).localeCompare(prodOf(b)) || partOrder(a, b)).map(extCard).join('');
         }
-        h += `<div style="margin:-4px 0 14px;padding-inline-start:10px;border-inline-start:3px solid var(--line)">${fh}${bh}${shown.map(extCard).join('')}</div>`;
+        h += `<div style="margin:-4px 0 14px;padding-inline-start:10px;border-inline-start:3px solid var(--line)">${fh}${body}</div>`;
       }
     });
   }
@@ -1335,6 +1348,7 @@ function drawExt() {
   document.querySelectorAll('[data-xv]').forEach(b => b.onclick = () => { S.extView = b.dataset.xv; LS.set('extView', S.extView); drawExt(); });
   document.querySelectorAll('[data-xg]').forEach(c => c.onclick = () => { const k = c.dataset.xg; if (S.extGrp.has(k)) S.extGrp.delete(k); else S.extGrp.add(k); drawExt(); });
   const xp = document.getElementById('xprod'); if (xp) xp.onchange = () => { S.extProd = xp.value; S.extOpen = null; S.extBulk = null; drawExt(); };
+  document.querySelectorAll('[data-xpg]').forEach(c => c.onclick = () => { const k = c.dataset.xpg; if (S.extPGrp.has(k)) S.extPGrp.delete(k); else S.extPGrp.add(k); drawExt(); });
   document.querySelectorAll('[data-xbulk]').forEach(b => b.onclick = () => { S.extBulk = { gk: b.dataset.xbulk }; S.extOpen = null; drawExt(); });
   document.querySelectorAll('[data-xbno]').forEach(b => b.onclick = () => { S.extBulk = null; drawExt(); });
   document.querySelectorAll('[data-xbgo]').forEach(b => b.onclick = () => extBulkGo(b.dataset.xbgo));
