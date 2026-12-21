@@ -543,7 +543,7 @@ async function prefetch(g) {
 function idle(t) {
   const a = document.activeElement;
   if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return false;
-  if (t === 'ext') return !S.extOpen;
+  if (t === 'ext') return !S.extOpen && !Object.keys(S.extBusy || {}).length;
   if (t === 'mr') return !(S.mr && (S.mr.editor || S.mr.confirm));
   if (t === 'pur') return !S.purOpen && !(S.shoot && S.shoot.step && S.shoot.step !== 'idle');
   if (t === 'orders' || t === 'work') return !LAYERS.length;
@@ -1295,12 +1295,25 @@ function drawExt() {
       const sub = v === 'project' ? [...new Set(items.map(x => x.stage || x.opName))].join('، ') : [...new Set(items.map(x => x.project || x.wo))].join('، ');
       h += `<div class="card tap" data-xg="${esc(gk)}"><div class="rowb"><div><p class="ctitle">${esc(k)}</p><p class="csub">${esc(sub)}</p></div><div style="text-align:end">${stTag}${late ? `<span class="tag red">متأخر ${late}</span> ` : ''}${done === items.length ? '<span class="tag green">مكتمل</span>' : `<span class="tag">${done}/${items.length}</span>`}</div></div>
         <p class="csub" style="margin-top:8px">${items.length} ${items.length >= 3 && items.length <= 10 ? 'بنود' : 'بند'}${out ? ' · عند المورد ' + out + ' قطعة' : ''} · <b>${open ? '▲ إخفاء' : '▼ عرض'}</b></p></div>`;
-      if (open) h += `<div style="margin:-4px 0 14px;padding-inline-start:10px;border-inline-start:3px solid var(--line)">${items.map(extCard).join('')}</div>`;
+      if (open) {
+        // v1.1.11: فلتر جوه المجموعة بالبُعد التاني (جوه المشروع بالمرحلة، وجوه المرحلة بالمشروع)
+        const subOf = v === 'project' ? (x => x.stage || x.opName || x.op) : (x => x.project ? x.project + (x.client ? ' — ' + x.client : '') : (x.so || x.wo || 'من غير مشروع'));
+        const subs = [...new Set(items.map(subOf))];
+        S.extSub = S.extSub || {};
+        let sel = S.extSub[gk];
+        if (sel != null && subs.indexOf(sel) < 0) sel = null;
+        const shown = sel == null ? items : items.filter(x => subOf(x) === sel);
+        let fh = '';
+        if (subs.length > 1) fh = `<div class="pick" style="margin:0 0 10px">${['', ...subs].map((sv, si) => `<button class="chip ${(si === 0 ? sel == null : sel === sv) ? 'on' : ''}" data-xsg="${esc(gk)}" data-xsi="${si}">${si === 0 ? 'الكل' : esc(sv) + ' (' + items.filter(x => subOf(x) === sv).length + ')'}</button>`).join('')}</div>`;
+        (S.extSubVals = S.extSubVals || {})[gk] = subs;
+        h += `<div style="margin:-4px 0 14px;padding-inline-start:10px;border-inline-start:3px solid var(--line)">${fh}${shown.map(extCard).join('')}</div>`;
+      }
     });
   }
   $('#main').innerHTML = h;
   document.querySelectorAll('[data-xv]').forEach(b => b.onclick = () => { S.extView = b.dataset.xv; LS.set('extView', S.extView); drawExt(); });
   document.querySelectorAll('[data-xg]').forEach(c => c.onclick = () => { const k = c.dataset.xg; if (S.extGrp.has(k)) S.extGrp.delete(k); else S.extGrp.add(k); drawExt(); });
+  document.querySelectorAll('[data-xsg]').forEach(b => b.onclick = () => { const g = b.dataset.xsg, i = Number(b.dataset.xsi); S.extSub = S.extSub || {}; if (i === 0) delete S.extSub[g]; else S.extSub[g] = (S.extSubVals[g] || [])[i - 1]; S.extOpen = null; drawExt(); });
   const done = extCount('done'), all = S.ext.items.length;
   $('#hdrCount').textContent = all ? `${done} خلص من ${all}` : '';
   bindExt();
@@ -1462,6 +1475,7 @@ function bindExt() {
     q('[data-xall]').forEach(b => b.onclick = () => { S.extOpen.val = String(max); redrawExtCard(x); });
     q('[data-xchip]').forEach(b => b.onclick = () => { keepNote(); S.extOpen.note = S.extOpen.note === b.dataset.xchip ? '' : b.dataset.xchip; redrawExtCard(x); });
     q('[data-xgo]').forEach(b => b.onclick = () => extGo(x, b.dataset.xgo, b));
+    if (S.extBusy && S.extBusy[x.key]) markExtBusy(x.key);
   });
 }
 function keepNote() {
@@ -1479,18 +1493,30 @@ function redrawExtCard(x) {
   const cn = $('#xcnote'); if (cn) { cn.oninput = () => { S.extOpen.note = cn.value; }; }
 }
 
+// v1.1.11: الرقم اللي ظاهر في المربع (لو الحالة اتمسحت لأي سبب، المربع هو المرجع)
+function shownQty(x) { const el = document.querySelector('#x_' + cid(x.key) + ' #xval'); return el ? Number(el.textContent) || 0 : 0; }
+// v1.1.11: «جاري الحفظ…» وزراير البند مقفولة لحد ما السيرفر يرد (ومفيش ضغطة تانية تتبعت)
+function markExtBusy(key) {
+  const card = document.getElementById('x_' + cid(key));
+  if (!card) return;
+  card.querySelectorAll('[data-xgo]').forEach(b => { b.disabled = true; b.textContent = 'جاري الحفظ…'; });
+  card.querySelectorAll('[data-xcancel],[data-xk],[data-xstep],[data-xall],[data-xchip]').forEach(b => { b.disabled = true; });
+}
 async function extGo(x, mode, btn) {
+  S.extBusy = S.extBusy || {};
+  if (S.extBusy[x.key]) return;
   let body = { key: x.key }, action, okMsg;
-  const o = S.extOpen || {};
+  // v1.1.11: الحالة بتاعة البند ده بس — قبل كده حفظ بند تاني كان بيمسح المفتوح هنا فيطلع «اكتب عدد القطع» والرقم ظاهر
+  const o = S.extOpen && S.extOpen.key === x.key ? S.extOpen : {};
   keepNote();
   if (mode === 'send') {
-    const add = Number(o.val || 0), left = xq(x).toSend;
+    const add = Number(o.val || 0) || shownQty(x), left = xq(x).toSend;
     if (!add) return toast('اكتب عدد القطع اللي اتبعت');
     action = 'extSend'; body.qty = add;
     okMsg = `اتسجل: اتبعت ${add} قطعة النهارده` + (add < left ? ` — فاضل ${left - add} لسه متبعتش` : '');
   }
   else if (mode === 'ret') {
-    const add = Number(o.val || 0);
+    const add = Number(o.val || 0) || shownQty(x);
     if (!add) return toast('اكتب عدد القطع اللي رجعت');
     action = 'extReturn'; body.add = add;
     okMsg = (x.returned + add >= x.qty ? `اتسجل: رجع ${add} — كده رجع كامل (${x.qty})` : `اتسجل: رجع ${add} — المجموع ${x.returned + add} من ${x.qty}`) + '. ' + confirmer() + ' هيأكد الاستلام';
@@ -1512,19 +1538,22 @@ async function extGo(x, mode, btn) {
     if (!t) return toast('اكتب الملاحظة');
     action = 'extNote'; body.text = t; okMsg = 'اتحفظ';
   }
-  btn.disabled = true;
+  S.extBusy[x.key] = true;
+  markExtBusy(x.key);
   try {
     const r = await api(action, body);
-    if (!r.ok) { btn.disabled = false; return toast(r.error); }
+    delete S.extBusy[x.key];
+    if (!r.ok) { redrawExtCard(S.ext.items.find(y => y.key === x.key) || x); return toast(r.error); }
     const i = S.ext.items.findIndex(y => y.key === x.key);
-    if (r.item) S.ext.items[i] = r.item;
-    S.extOpen = null; S.extSaved[x.key] = okMsg;
+    if (r.item && i >= 0) S.ext.items[i] = r.item;
+    if (S.extOpen && S.extOpen.key === x.key) S.extOpen = null;
+    S.extSaved[x.key] = okMsg;
     (S.badges = S.badges || {}).ext = extBadgeCount(); paintBadges();
     redrawExtCard(S.ext.items[i]);
     refreshExtTop();
     toast(okMsg, true);
     loadBadges();
-  } catch (e) { btn.disabled = false; toast('محفظش — مفيش اتصال، جرّب تاني'); }
+  } catch (e) { delete S.extBusy[x.key]; redrawExtCard(S.ext.items.find(y => y.key === x.key) || x); toast('محفظش — مفيش اتصال، جرّب تاني'); }
 }
 
 /* ---------------- طلب الخامات المساعدة (تاب «طلبات الخامات») ---------------- */
