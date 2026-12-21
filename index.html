@@ -1136,7 +1136,8 @@ function goAlert(a) {
 const ROLE_ACTS = [
   ['editAll', 'يسجّل ويعدّل في كل الأقسام'],
   ['canFinish', 'يسجّل تسوية المنتج النهائي'],
-  ['extSend', 'تشغيل خارجي: «اتبعت» (بالكمية) وتأكيد الاستلام والاستعجال'],
+  ['extSend', 'تشغيل خارجي: «اتبعت» (بالكمية) والاستعجال'],
+  ['extConfirm', 'تشغيل خارجي: تأكيد الاستلام «تمام وصلت» أو «لأ ماوصلتش»'],
   ['extReturn', 'تشغيل خارجي: «رجع» وتصحيح الراجع'],
   ['mrSend', 'يبعت طلب خامات مساعدة'],
   ['mrApprove', 'يعتمد طلبات الخامات المساعدة'],
@@ -1236,12 +1237,18 @@ function extBadgeCount() { return S.ext ? S.ext.items.filter(x => x.mine).length
 function extRank(x) { return x.dispute || x.urgent ? 0 : x.pendingConfirm ? 1 : x.late ? 2 : x.ready ? 3 : x.state === 'partial' ? 4 : x.state === 'out' ? 5 : x.state === 'done' ? 7 : 6; }
 function isBuyer() { return S.user.role === 'مسؤول مشتريات'; }
 function isPmRole() { return S.user.role === 'مدير إنتاج'; }
+// v1.1.10: مع سكربت v1.1.4 تأكيد استلام التشغيل الخارجي بقى للجودة بدل مدير الإنتاج
+function qcConf() { return !!(S.user && S.user.v && String(S.user.v) >= '1.1.4'); }
+function isQcRole() { return S.user.role === 'مسؤول جودة'; }
+function confirmer() { return qcConf() ? 'الجودة' : 'مدير الإنتاج'; }
 
 // التنبيهات فوق حسب الدور
 function extAlertDefs() {
-  if (isBuyer()) return [['dispute', 'red', 'مدير الإنتاج قال «لأ ماوصلتش» — محتاج ردك'], ['urgent', 'red', 'استعجال من مدير الإنتاج'], ['overdue', 'red', 'متأخر عن الرجوع الموعود']];
+  if (isBuyer()) return [['dispute', 'red', confirmer() + ' قال «لأ ماوصلتش» — محتاج ردك'], ['urgent', 'red', 'استعجال من مدير الإنتاج'], ['overdue', 'red', 'متأخر عن الرجوع الموعود']];
+  if (isQcRole() && qcConf()) return [['confirm', 'amber', 'رجوع مستني تأكيدك — وصلت فعلاً؟'], ['reply', 'blue', 'رد جديد من المشتريات'], ['overdue', 'amber', 'متأخر في الرجوع من بره']];
+  if (isPmRole() && qcConf()) return [['ready', 'red', 'جاهز للإرسال ومتبعتش'], ['overdue', 'amber', 'متأخر في الرجوع من بره']];
   if (isPmRole()) return [['confirm', 'amber', 'رجوع مستني تأكيدك — وصلت فعلاً؟'], ['ready', 'red', 'جاهز للإرسال ومتبعتش'], ['reply', 'blue', 'رد جديد من المشتريات'], ['overdue', 'amber', 'متأخر في الرجوع من بره']];
-  return [['dispute', 'red', 'اعتراض على رجوع — مستني رد أ. شريف'], ['ready', 'red', 'جاهز للإرسال ومتبعتش'], ['overdue', 'red', 'متأخر في الرجوع من بره'], ['confirm', 'amber', 'رجوع مستني تأكيد مدير الإنتاج'], ['urgent', 'amber', 'استعجال مستني رد أ. شريف']];
+  return [['dispute', 'red', 'اعتراض على رجوع — مستني رد أ. شريف'], ['ready', 'red', 'جاهز للإرسال ومتبعتش'], ['overdue', 'red', 'متأخر في الرجوع من بره'], ['confirm', 'amber', 'رجوع مستني تأكيد ' + confirmer()], ['urgent', 'amber', 'استعجال مستني رد أ. شريف']];
 }
 
 function extTopHtml() {
@@ -1373,7 +1380,7 @@ function extCard(x) {
   if (x.dispute) h += `<div class="box red">اعتراض ${esc(x.dispute.name)}: «${esc(x.dispute.note)}»${isBuyer() ? ' — رد بملاحظة أو صحّح الراجع' : ' — مستني رد أ. شريف'}</div>`;
   if (x.urgent) h += `<div class="box amber">استعجال من ${esc(x.urgent.name)}${x.urgent.note ? ': ' + esc(x.urgent.note) : ''}${isBuyer() ? ' — رد بملاحظة' : ' — مستني رد أ. شريف'}</div>`;
   if (x.reply && !open) h += `<div class="box blue">رد ${esc(x.reply.name)}: «${esc(x.reply.text)}»<div class="btnrow"><button class="btn sec" style="min-height:44px" data-xread="1">تمام، قريته</button></div></div>`;
-  if (x.pendingConfirm && !x.canConfirm && !open) h += `<div class="box amber">مستني تأكيد مدير الإنتاج إن ${x.pendingQty ? x.pendingQty + ' قطعة وصلوا' : 'الرجوع وصل'} فعلاً</div>`;
+  if (x.pendingConfirm && !x.canConfirm && !open) h += `<div class="box amber">مستني تأكيد ${confirmer()} إن ${x.pendingQty ? x.pendingQty + ' قطعة وصلوا' : 'الرجوع وصل'} فعلاً</div>`;
 
   if (open && open.mode === 'send') {
     const v = open.val || '';
@@ -1388,7 +1395,7 @@ function extCard(x) {
     const corr = open.mode === 'correct';
     h += corr ? `<p class="field">المجموع الصح اللي رجع لحد دلوقتي (كان متسجل ${x.returned})</p>` : `<p class="field">كام قطعة رجعت دلوقتي؟</p>`;
     h += `<div class="qtybox"><button data-xstep="-1">−</button><div class="val" id="xval">${v === '' ? '0' : esc(v)}</div><button data-xstep="1">+</button></div>`;
-    h += corr ? `<p class="csub" style="margin-top:6px">من 0 لـ ${q.sentQty} (اللي اتبعت للمورد). بعد الحفظ مدير الإنتاج بيأكد تاني.</p>`
+    h += corr ? `<p class="csub" style="margin-top:6px">من 0 لـ ${q.sentQty} (اللي اتبعت للمورد). بعد الحفظ ${confirmer()} بيأكد تاني.</p>`
       : `<p class="csub" style="margin-top:6px">الباقي عند المورد: <b>${left}</b>${v !== '' && Number(v) > 0 ? ` — بعد الحفظ يبقى المجموع <b>${x.returned + Number(v)}</b> من ${x.qty}` : ''}</p>`;
     h += padHtml('xk');
     if (!corr) h += `<button class="btn sec" style="margin-top:8px" data-xall="1">رجع الباقي كله (${left})</button>`;
@@ -1404,7 +1411,7 @@ function extCard(x) {
       <input class="txt" id="xnote" style="margin-top:8px" maxlength="200" placeholder="ملاحظة (اختياري)" value="${esc(open.val || '')}">
       <div class="btnrow"><button class="btn" style="background:#C98A00" data-xgo="urge">أيوه، ابعت استعجال</button><button class="btn sec" data-xcancel="1">إلغاء</button></div>`;
   } else if (open && open.mode === 'done') {
-    h += `<div class="confirm">هيتسجل إن البند ده اتبعت ورجع كامل (${x.qty} قطعة) — من غير تأكيد مدير الإنتاج. استخدمه لتصحيح البيانات بس.</div>
+    h += `<div class="confirm">هيتسجل إن البند ده اتبعت ورجع كامل (${x.qty} قطعة) — من غير تأكيد ${confirmer()}. استخدمه لتصحيح البيانات بس.</div>
       <input class="txt" id="xnote" style="margin-top:8px" maxlength="200" placeholder="ملاحظة (اختياري) — مثلاً: رجعت من الليزر قبل كده" value="${esc(open.val || '')}">
       <div class="btnrow"><button class="btn green" data-xgo="done">أيوه، رجع كامل</button><button class="btn sec" data-xcancel="1">إلغاء</button></div>`;
   } else if (open && open.mode === 'note') {
@@ -1486,7 +1493,7 @@ async function extGo(x, mode, btn) {
     const add = Number(o.val || 0);
     if (!add) return toast('اكتب عدد القطع اللي رجعت');
     action = 'extReturn'; body.add = add;
-    okMsg = (x.returned + add >= x.qty ? `اتسجل: رجع ${add} — كده رجع كامل (${x.qty})` : `اتسجل: رجع ${add} — المجموع ${x.returned + add} من ${x.qty}`) + '. مدير الإنتاج هيأكد الاستلام';
+    okMsg = (x.returned + add >= x.qty ? `اتسجل: رجع ${add} — كده رجع كامل (${x.qty})` : `اتسجل: رجع ${add} — المجموع ${x.returned + add} من ${x.qty}`) + '. ' + confirmer() + ' هيأكد الاستلام';
   } else if (mode === 'correct') {
     if (o.val === '' || o.val == null) return toast('اكتب المجموع الصح');
     action = 'extCorrect'; body.total = Number(o.val); body.note = (o.note || '').trim();
@@ -2879,8 +2886,8 @@ const Demo = (() => {
   let me = null;
   const pub = u => { const qc = u.role === 'مسؤول جودة'; const all = !qc && u.depts.indexOf('كل الأقسام') >= 0; const ops = u.role === 'مدير عمليات', pm = u.role === 'مدير إنتاج', buy = u.role === 'مسؤول مشتريات';
     return { name: u.name, role: u.role, ordersOnly: buy, canFinish: ops, depts: (all || qc) ? ALL : u.depts, allDepts: ALL, editAll: all, viewAll: all || qc || !!u.viewAll, readOnly: qc,
-      ext: ops || pm || buy, extSend: ops || pm, extReturn: ops || buy, extConfirm: ops || pm, extRecord: ops || pm,
-      mr: ops || pm || buy, mrSend: ops || pm, mrApprove: ops, alerts: ops || pm || buy || qc, pur: ops || buy, stages: ops || pm || qc, stageApprove: ops, v: '1.1.1' }; };
+      ext: ops || pm || buy || qc, extSend: ops || pm, extReturn: ops || buy, extConfirm: ops || qc, extRecord: ops || pm,
+      mr: ops || pm || buy, mrSend: ops || pm, mrApprove: ops, alerts: ops || pm || buy || qc, pur: ops || buy, stages: ops || pm || qc, stageApprove: ops, v: '1.1.4' }; };
   const canEdit = (u, dp) => u.role !== 'مسؤول جودة' && u.depts.indexOf('كل الأقسام') >= 0 || u.depts.indexOf(dp) >= 0;
   // من «أوامر الشغل» و«المشروعات»: الكمية الأصلية / كمية التخطيط / موعد الانتهاء المتوقع (عمود L)
   const orders = [
@@ -3057,10 +3064,10 @@ const Demo = (() => {
     return { state, sentQty, toSend, atVendor, ready: toSend > 0 && !!x.planSend && x.planSend <= today, late: (toSend > 0 && !!x.planSend && x.planSend < today) || overdue, overdue, daysLate: overdue ? daysBetween(x.promised, today) : 0, partial: state === 'partial' };
   };
   const extView = u => {
-    const ops = u.role === 'مدير عمليات', pm = u.role === 'مدير إنتاج', buy = u.role === 'مسؤول مشتريات';
+    const ops = u.role === 'مدير عمليات', pm = u.role === 'مدير إنتاج', buy = u.role === 'مسؤول مشتريات', qc = u.role === 'مسؤول جودة';
     return ext.map(x => {
       const dept = OPDEPT[x.op.split('-')[0]] || '';
-      if (!(ops || buy || (pm && canEdit(u, dept)))) return null;
+      if (!(ops || buy || qc || (pm && canEdit(u, dept)))) return null;
       const w = WOS[x.wo] || {};
       const key = x.item + '|' + x.op + '|' + x.wo;
       const st = extState(x, days[0]), th = thread(x.notes), away = st.atVendor > 0;
@@ -3070,10 +3077,10 @@ const Demo = (() => {
         pendingConfirm: th.pending, pendingQty: th.pendingQty, pendingKind: th.pendingKind, pendingBy: th.pendingBy,
         dispute: th.dispute ? { ts: th.dispute.ts, name: th.dispute.name, note: th.dispute.note } : null,
         urgent: th.urgent && st.state !== 'done' ? { ts: th.urgent.ts, name: th.urgent.name, note: th.urgent.note } : null,
-        reply: th.reply && !th.pending && pm && !readIds.has(u.name + rid) ? { id: rid, ts: th.reply.ts, name: th.reply.name, text: th.reply.text } : null,
+        reply: th.reply && !th.pending && qc && !readIds.has(u.name + rid) ? { id: rid, ts: th.reply.ts, name: th.reply.name, text: th.reply.text } : null,
         canSend: isPm && st.toSend > 0, canReturn: isBuy && away, canCorrect: isBuy && st.sentQty > 0 && x.returned > 0,
-        canConfirm: isPm && th.pending, canUrge: isPm && away, canNote: true, canRecord: isPm, canDone: ops && st.state !== 'done' });
-      o.mine = pm ? (o.ready || o.pendingConfirm || !!o.reply) : buy ? (o.overdue || !!o.urgent || !!o.dispute) : (o.ready || o.overdue || o.pendingConfirm || !!o.dispute || !!o.urgent);
+        canConfirm: (ops || qc) && th.pending, canUrge: isPm && away, canNote: true, canRecord: isPm, canDone: ops && st.state !== 'done' });
+      o.mine = pm ? o.ready : qc ? (o.pendingConfirm || !!o.reply) : buy ? (o.overdue || !!o.urgent || !!o.dispute) : (o.ready || o.overdue || o.pendingConfirm || !!o.dispute || !!o.urgent);
       if (!DSW.ext) o.mine = false;
       return o;
     }).filter(Boolean);
@@ -3219,11 +3226,13 @@ const Demo = (() => {
       });
       items.filter(x => x.overdue).forEach(x => add({ id: 'o' + x.key, type: 'ext_overdue', level: 'amber', tab: 'ext', ref: x.key, text: 'متأخر ' + x.daysLate + ' ' + (x.daysLate === 1 ? 'يوم' : 'أيام') + ': ' + label(x), sub: 'رجع ' + x.returned + ' من ' + x.qty + ' · كان موعود ' + x.promised + ' · ' + x.project }));
     }
-    if (u.role === 'مدير إنتاج') {
+    if (u.role === 'مسؤول جودة') {
       items.forEach(x => {
         if (x.pendingConfirm) add({ id: 'c' + x.key, type: 'ext_confirm', level: 'amber', tab: 'ext', ref: x.key, text: pendingText(x) + ' — أكّد الاستلام: ' + label(x), sub: 'المجموع ' + x.returned + ' من ' + x.qty + ' · «تمام وصلت» أو «لأ ماوصلتش»' });
         if (x.reply) add({ id: x.reply.id, type: 'ext_reply', level: 'blue', tab: 'ext', ref: x.key, dismiss: true, text: 'رد ' + x.reply.name + ': ' + label(x), sub: x.reply.text });
       });
+    }
+    if (u.role === 'مدير إنتاج') {
       const ready = items.filter(x => x.ready);
       if (ready.length) add({ id: 'ready', ck: 'ready|' + u.name, type: 'ext_ready', level: 'red', tab: 'ext', filter: 'ready', text: 'جاهز للإرسال ومتبعتش: ' + ready.length + (ready.length === 1 ? ' بند' : ' بنود'), sub: ready.slice(0, 3).map(label).join('، ') + (ready.length > 3 ? '...' : '') });
     }
@@ -3259,7 +3268,7 @@ const Demo = (() => {
       if (!u) return wait({ ok: false, error: 'المستخدم ده مش موجود أو موقوف' });
       if (b.action === 'me') return wait({ ok: true, user: pub(u) });
     }
-    if (u && u.role === 'مسؤول جودة' && WRITE_ACTIONS.has(b.action) && b.action !== 'alertRead' && b.action !== 'changePin') return wait({ ok: false, viewOnly: true, error: 'حساب الجودة للعرض بس' });
+    if (u && u.role === 'مسؤول جودة' && WRITE_ACTIONS.has(b.action) && b.action !== 'alertRead' && b.action !== 'changePin' && b.action !== 'extConfirm' && b.action !== 'extNote') return wait({ ok: false, viewOnly: true, error: 'حساب الجودة للعرض بس' });
     switch (b.action) {
       case 'names': return wait({ ok: true, names: users.map(x => x.name) });
       case 'login':
@@ -3341,7 +3350,9 @@ const Demo = (() => {
         const x = extFind(b.key); if (!x) return wait({ ok: false, error: 'البند مش موجود' });
         const v = extView(u).find(y => y.key === b.key); if (!v) return wait({ ok: false, error: 'القسم ده مش ضمن صلاحياتك' });
         const isPm = v.canRecord, isBuy = u.role === 'مسؤول مشتريات' || u.role === 'مدير عمليات';
-        if ((b.action === 'extSend' || b.action === 'extConfirm' || b.action === 'extUrge') && !isPm) return wait({ ok: false, error: 'ده بيسجله مدير الإنتاج' });
+        if ((b.action === 'extSend' || b.action === 'extUrge') && !isPm) return wait({ ok: false, error: 'ده بيسجله مدير الإنتاج' });
+        if (b.action === 'extConfirm' && !v.canConfirm && !v.pendingConfirm) return wait({ ok: false, error: 'مفيش رجوع مستني تأكيدك على البند ده' });
+        if (b.action === 'extConfirm' && u.role !== 'مسؤول جودة' && u.role !== 'مدير عمليات') return wait({ ok: false, error: 'تأكيد الاستلام بيسجله مسؤول الجودة' });
         if ((b.action === 'extReturn' || b.action === 'extCorrect') && !isBuy) return wait({ ok: false, error: 'الرجوع بيسجله مسؤول المشتريات (أ. شريف)' });
         if (b.action === 'extSend') {
           const was = extState(x, days[0]).sentQty, left = x.qty - was;
