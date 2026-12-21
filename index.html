@@ -543,7 +543,7 @@ async function prefetch(g) {
 function idle(t) {
   const a = document.activeElement;
   if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return false;
-  if (t === 'ext') return !S.extOpen && !Object.keys(S.extBusy || {}).length;
+  if (t === 'ext') return !S.extOpen && !S.extBulk && !Object.keys(S.extBusy || {}).length;
   if (t === 'mr') return !(S.mr && (S.mr.editor || S.mr.confirm));
   if (t === 'pur') return !S.purOpen && !(S.shoot && S.shoot.step && S.shoot.step !== 'idle');
   if (t === 'orders' || t === 'work') return !LAYERS.length;
@@ -1276,7 +1276,11 @@ function drawExt() {
   const f = S.extFilter;
   let h = `<div id="xtop">${extTopHtml()}</div>`;
   const pass = S.extFocus ? (x => x.key === S.extFocus) : (EXT_PASS[f] || EXT_PASS.all);
-  const list = S.ext.items.filter(pass).sort((a, b) => extRank(a) - extRank(b) || (a.planSend || '').localeCompare(b.planSend || ''));
+  const list0 = S.ext.items.filter(pass);
+  // v1.1.12: فلتر بالمنتج (بيشتغل مع المشروع والمرحلة)
+  const prods = [...new Set(list0.map(prodOf))].sort();
+  if (S.extProd && prods.indexOf(S.extProd) < 0) S.extProd = '';
+  const list = list0.filter(x => !S.extProd || prodOf(x) === S.extProd).sort((a, b) => extRank(a) - extRank(b) || (a.planSend || '').localeCompare(b.planSend || ''));
   if (!S.ext.items.length) h += `<p class="empty">مفيش بنود تشغيل خارجي${isPmRole() ? ' لأقسامك' : ''}</p>`;
   else if (!list.length) h += '<p class="empty">مفيش بنود في الاختيار ده</p>';
   if (S.extFocus || !list.length) h += list.map(extCard).join('');
@@ -1284,6 +1288,7 @@ function drawExt() {
     // v1.1.4: «بالمشروع» و«بالمرحلة» — كل مجموعة كارت بيفتح ويقفل
     const v = S.extView === 'stage' ? 'stage' : 'project';
     h += `<div class="seg"><button data-xv="project" class="${v === 'project' ? 'on' : ''}">بالمشروع</button><button data-xv="stage" class="${v === 'stage' ? 'on' : ''}">بالمرحلة</button></div>`;
+    if (prods.length > 1 || S.extProd) h += `<select class="txt" id="xprod" style="margin:8px 0 10px"><option value="">كل المنتجات</option>${prods.map(p => `<option value="${esc(p)}" ${p === S.extProd ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>`;
     // v1.1.5: المشروع + العميل (البروج بتاع Innovo غير البروج بتاع Forward)
     const keyOf = v === 'project' ? (x => x.project ? x.project + (x.client ? ' — ' + x.client : '') : (x.so || x.wo || 'من غير مشروع')) : (x => x.stage || x.opName || x.op);
     groupBy(list, keyOf).forEach((items, k) => {
@@ -1306,13 +1311,33 @@ function drawExt() {
         let fh = '';
         if (subs.length > 1) fh = `<div class="pick" style="margin:0 0 10px">${['', ...subs].map((sv, si) => `<button class="chip ${(si === 0 ? sel == null : sel === sv) ? 'on' : ''}" data-xsg="${esc(gk)}" data-xsi="${si}">${si === 0 ? 'الكل' : esc(sv) + ' (' + items.filter(x => subOf(x) === sv).length + ')'}</button>`).join('')}</div>`;
         (S.extSubVals = S.extSubVals || {})[gk] = subs;
-        h += `<div style="margin:-4px 0 14px;padding-inline-start:10px;border-inline-start:3px solid var(--line)">${fh}${shown.map(extCard).join('')}</div>`;
+        // v1.1.12: «اتبعت الكل» للبنود الظاهرة في المجموعة (المشروع كله، أو أجزاء منتج، أو مرحلة) — كل بند بالباقي اللي لسه متبعتش
+        const bulk = shown.filter(x => x.canSend && xq(x).toSend > 0);
+        (S.extBulkSets = S.extBulkSets || {})[gk] = bulk.map(x => x.key);
+        let bh = '';
+        if (bulk.length > 1) {
+          const what = S.extProd ? 'كل أجزاء ' + S.extProd : sel != null ? 'كل البنود الظاهرة' : v === 'project' ? 'المشروع كله' : 'المرحلة كلها';
+          const B = S.extBulk && S.extBulk.gk === gk ? S.extBulk : null;
+          if (!B) bh = `<button class="btn sec" style="margin:0 0 10px" data-xbulk="${esc(gk)}">اتبعت ${esc(what)} (${bulk.length} ${bulk.length >= 3 && bulk.length <= 10 ? 'بنود' : 'بند'})</button>`;
+          else if (B.running) bh = `<div class="confirm">جاري الحفظ… ${B.done} من ${B.total}</div>`;
+          else {
+            const byStage = groupBy(bulk, x => x.stage || x.opName || x.op);
+            const lines = [...byStage].map(([st, its]) => `${esc(st)}: ${its.length} ${its.length >= 3 && its.length <= 10 ? 'بنود' : 'بند'}، ${its.reduce((a, x) => a + xq(x).toSend, 0)} قطعة`).join('<br>');
+            bh = `<div class="confirm">هيتسجل إن ${bulk.length} بند اتبعوا النهارده، كل بند باللي لسه متبعتش منه:<br>${lines}</div>
+              <div class="btnrow"><button class="btn green" data-xbgo="${esc(gk)}">أيوه، سجّل</button><button class="btn sec" data-xbno="1">إلغاء</button></div>`;
+          }
+        }
+        h += `<div style="margin:-4px 0 14px;padding-inline-start:10px;border-inline-start:3px solid var(--line)">${fh}${bh}${shown.map(extCard).join('')}</div>`;
       }
     });
   }
   $('#main').innerHTML = h;
   document.querySelectorAll('[data-xv]').forEach(b => b.onclick = () => { S.extView = b.dataset.xv; LS.set('extView', S.extView); drawExt(); });
   document.querySelectorAll('[data-xg]').forEach(c => c.onclick = () => { const k = c.dataset.xg; if (S.extGrp.has(k)) S.extGrp.delete(k); else S.extGrp.add(k); drawExt(); });
+  const xp = document.getElementById('xprod'); if (xp) xp.onchange = () => { S.extProd = xp.value; S.extOpen = null; S.extBulk = null; drawExt(); };
+  document.querySelectorAll('[data-xbulk]').forEach(b => b.onclick = () => { S.extBulk = { gk: b.dataset.xbulk }; S.extOpen = null; drawExt(); });
+  document.querySelectorAll('[data-xbno]').forEach(b => b.onclick = () => { S.extBulk = null; drawExt(); });
+  document.querySelectorAll('[data-xbgo]').forEach(b => b.onclick = () => extBulkGo(b.dataset.xbgo));
   document.querySelectorAll('[data-xsg]').forEach(b => b.onclick = () => { const g = b.dataset.xsg, i = Number(b.dataset.xsi); S.extSub = S.extSub || {}; if (i === 0) delete S.extSub[g]; else S.extSub[g] = (S.extSubVals[g] || [])[i - 1]; S.extOpen = null; drawExt(); });
   const done = extCount('done'), all = S.ext.items.length;
   $('#hdrCount').textContent = all ? `${done} خلص من ${all}` : '';
@@ -1554,6 +1579,36 @@ async function extGo(x, mode, btn) {
     toast(okMsg, true);
     loadBadges();
   } catch (e) { delete S.extBusy[x.key]; redrawExtCard(S.ext.items.find(y => y.key === x.key) || x); toast('محفظش — مفيش اتصال، جرّب تاني'); }
+}
+
+// v1.1.12: المنتج بتاع البند (من أمر الشغل)
+function prodOf(x) { return x.product || x.wo || 'من غير منتج'; }
+// v1.1.12: تسجيل «اتبعت» لكل بنود المجموعة واحد ورا التاني بنفس أمر البند الواحد
+async function extBulkGo(gk) {
+  const keys = (S.extBulkSets || {})[gk] || [];
+  const B = S.extBulk = { gk, running: true, done: 0, total: keys.length };
+  S.extBusy = S.extBusy || {};
+  drawExt();
+  let ok = 0; const errs = [];
+  for (const k of keys) {
+    const x = S.ext.items.find(y => y.key === k);
+    const left = x ? xq(x).toSend : 0;
+    if (!x || !left || !x.canSend) { B.done++; continue; }
+    S.extBusy[k] = true;
+    try {
+      const r = await api('extSend', { key: k, qty: left });
+      if (r.ok) { ok++; const i = S.ext.items.findIndex(y => y.key === k); if (r.item && i >= 0) S.ext.items[i] = r.item; S.extSaved[k] = `اتسجل: اتبعت ${left} قطعة النهارده`; }
+      else errs.push((x.part || x.item) + ': ' + r.error);
+    } catch (e) { errs.push((x.part || x.item) + ': مفيش اتصال'); }
+    delete S.extBusy[k];
+    B.done++;
+    if (S.tab === 'ext') drawExt();
+  }
+  S.extBulk = null;
+  (S.badges = S.badges || {}).ext = extBadgeCount(); paintBadges();
+  if (S.tab === 'ext') drawExt();
+  loadBadges();
+  toast(errs.length ? `اتسجل ${ok} من ${keys.length} — ما اتسجلش: ${errs.slice(0, 3).join('، ')}` : `اتسجل: ${ok} بند اتبعوا النهارده`, !errs.length);
 }
 
 /* ---------------- طلب الخامات المساعدة (تاب «طلبات الخامات») ---------------- */
