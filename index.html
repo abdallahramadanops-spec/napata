@@ -1315,6 +1315,10 @@ function drawExt() {
         // v1.1.12: «اتبعت الكل» — v1.1.13: بالمشروع، والمنتجات جوه المشروع صفوف بتفتح بسهم وفيها أجزاءها ورا بعض
         const bulkHtml = (bk, arr, what) => {
           const bulk = arr.filter(x => x.canSend && xq(x).toSend > 0);
+          // v1.1.14: «اتبعت الكل» لمرحلة واحدة بس (كلام م. عبدالله: جوه فلتر الليزر يبعت الليزر بس)
+          const stg = [...new Set(bulk.map(x => x.stage || x.opName || x.op))];
+          if (stg.length > 1) { (S.extBulkSets = S.extBulkSets || {})[bk] = []; return bk === gk ? '<p class="csub" style="margin:0 0 10px">علشان تسجّل «اتبعت» للكل مرة واحدة، اختار المرحلة الأول من فوق.</p>' : ''; }
+          what = what.replace('{st}', stg[0] || '');
           (S.extBulkSets = S.extBulkSets || {})[bk] = bulk.map(x => x.key);
           if (bulk.length < 1 || (bulk.length < 2 && bk === gk)) return '';
           const B = S.extBulk && S.extBulk.gk === bk ? S.extBulk : null;
@@ -1327,17 +1331,17 @@ function drawExt() {
         const partOrder = (a, b) => (a.item || '').localeCompare(b.item || '') || (a.op || '').localeCompare(b.op || '');
         let body = '';
         if (v === 'project') {
-          const what = S.extProd ? 'كل أجزاء ' + S.extProd : sel != null ? 'كل البنود الظاهرة' : 'المشروع كله';
+          const what = S.extProd ? '«{st}» لكل أجزاء ' + S.extProd : '«{st}» للمشروع كله';
           body += bulkHtml(gk, shown, what);
           const pg = groupBy(shown, prodOf);
           pg.forEach((pits, pn) => {
             const pk = gk + '§' + pn, popen = pg.size === 1 || S.extPGrp.has(pk);
             const pLeft = pits.reduce((a, x) => a + xq(x).toSend, 0), pDone = pits.filter(x => x.state === 'done').length;
             body += `<div class="card tap" data-xpg="${esc(pk)}" style="background:var(--bg)"><div class="rowb"><div><p class="ctitle" style="font-size:16px">${esc(pn)}</p><p class="csub">${pits.length} ${pits.length >= 3 && pits.length <= 10 ? 'بنود' : 'بند'} · خلص ${pDone}${pLeft ? ' · لسه متبعتش ' + pLeft + ' قطعة' : ''}</p></div><b>${popen ? '▲' : '▼'}</b></div></div>`;
-            if (popen) body += `<div style="margin:-4px 0 12px;padding-inline-start:8px;border-inline-start:3px solid var(--blueBg)">${pg.size > 1 ? bulkHtml(pk, pits, 'كل أجزاء المنتج ده') : ''}${pits.slice().sort(partOrder).map(extCard).join('')}</div>`;
+            if (popen) body += `<div style="margin:-4px 0 12px;padding-inline-start:8px;border-inline-start:3px solid var(--blueBg)">${pg.size > 1 ? bulkHtml(pk, pits, '«{st}» لكل أجزاء المنتج ده') : ''}${pits.slice().sort(partOrder).map(extCard).join('')}</div>`;
           });
         } else {
-          const what = S.extProd ? 'كل أجزاء ' + S.extProd : sel != null ? 'كل البنود الظاهرة' : 'المرحلة كلها';
+          const what = S.extProd ? '«{st}» لكل أجزاء ' + S.extProd : sel != null ? '«{st}» للمشروع ده' : '«{st}» للمشروعات كلها';
           body += bulkHtml(gk, shown, what) + shown.slice().sort((a, b) => prodOf(a).localeCompare(prodOf(b)) || partOrder(a, b)).map(extCard).join('');
         }
         h += `<div style="margin:-4px 0 14px;padding-inline-start:10px;border-inline-start:3px solid var(--line)">${fh}${body}</div>`;
